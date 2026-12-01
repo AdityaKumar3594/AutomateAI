@@ -39,7 +39,7 @@ export const login = async (req, res) => {
         // 4. Generate JWT
         const token = jwt.sign(
             {
-                Userid: user._id,
+                userId: user._id,
                 firebaseUid: user.firebaseUid,
                 email: user.email
             },
@@ -50,13 +50,15 @@ export const login = async (req, res) => {
         );
 
         //5. Saving token in cookie
-        res.cookie("token",token,{
-            httpOnly:"true",
-            secure:false,
-            samesite:"strict",
-            maxAge:60*60*24*7*1000,
+       const isProduction = process.env.NODE_ENV === "production";
 
-        })
+res.cookie("token", token, {
+  httpOnly: true,
+  secure: isProduction,
+  sameSite: "lax",
+  maxAge: 7 * 24 * 60 * 60 * 1000,
+  path: "/",
+});
         
 
 
@@ -80,27 +82,32 @@ export const login = async (req, res) => {
 };
 
 
-export const logout=async (req,res)=>{
-    try {
-        res.clearCookies("token",{
-            httpOnly:"true",
-            secure:false,
-            samesite:"strict",
-            maxAge:60*60*24*7*1000,
+export const logout = async (req, res) => {
+  try{res.clearCookie("token", {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+  });
 
-        })
+  return res.status(200).json({
+    message: "Logout successful",
+  });}catch(error){
+    return res.status(500).json({
+        message: `Logout error ${error}`
+    });
+  }
+};
 
 
-        return res.status(200).json({
-            "message":"logout successfully"
-        })
-        
-    } catch (error) {
+export const me=async (req,res)=>{
+    try{
+        const user=req.user
+        return res.status(200).json({user})
+
+    }catch(error){
         return res.status(500).json({
-            message:`login error ${error}`
+            message:`me error ${error}`
         })
-        
     }
-    
-
 }

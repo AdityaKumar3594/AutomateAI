@@ -1,11 +1,27 @@
 import 'dotenv/config';
 import express from 'express';
 import connectDB from './config/db.js';
+import cors from 'cors';
+import cookieParser from 'cookie-parser';
+import authRouter from './routes/auth.routes.js';
 
 
 const app = express();
 
 const PORT = process.env.PORT || 8000;
+
+app.use(express.json());
+app.use(cors(
+    {
+        origin: "http://localhost:5173" || process.env.FRONTEND_URL,
+        credentials: true //to allow cookies to be sent in cross-origin requests
+
+    }
+));
+
+app.use(cookieParser());
+
+app.use("/api/auth",authRouter);
 
 app.listen(PORT, () => {
     connectDB();
