@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Outlet, Route, Routes } from "react-router-dom";
 import { getCurrentUser } from "../features/auth.js";
+import Agents from "./pages/Agents.jsx";
+import CreateAgent from "./pages/CreateAgent.jsx";
 import Home from "./pages/Home.jsx";
-import Login from "./pages/login.jsx";
+import Integrations from "./pages/Integrations.jsx";
+import Login from "./pages/Login.jsx";
 import { setUserData } from "./redux/userSlice.js";
 
 const App = () => {
@@ -49,10 +52,12 @@ const App = () => {
   return (
     <BrowserRouter>
       <Routes>
-        <Route
-          path="/"
-          element={userData ? <Home /> : <Navigate to="/login" replace />}
-        />
+        <Route element={userData ? <Outlet /> : <Navigate to="/login" replace />}>
+          <Route path="/" element={<Home />} />
+          <Route path="/agents" element={<Agents />} />
+          <Route path="/create-agent" element={<CreateAgent />} />
+          <Route path="/integrations" element={<Integrations />} />
+        </Route>
         <Route
           path="/login"
           element={userData ? <Navigate to="/" replace /> : <Login />}

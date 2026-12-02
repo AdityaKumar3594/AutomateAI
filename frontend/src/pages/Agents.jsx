@@ -1,0 +1,229 @@
+import { useEffect, useMemo, useState } from "react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Bot,
+  Plus,
+  Search,
+  Trash2,
+  Workflow,
+} from "lucide-react";
+import { useDispatch, useSelector } from "react-redux";
+import { useNavigate } from "react-router-dom";
+import { deleteAgent, getAllAgents } from "../../features/agent.js";
+import { setAgents, setSelectedAgent } from "../redux/agentSlice.js";
+
+const Agents = () => {
+  const dispatch = useDispatch();
+  const navigate = useNavigate();
+  const selectedAgent = useSelector((state) => state.agent.selectedAgent);
+  const [agents, setLocalAgents] = useState([]);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [isLoading, setIsLoading] = useState(true);
+  const [deletingId, setDeletingId] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+
+    getAllAgents()
+      .then((data) => {
+        if (active && Array.isArray(data)) {
+          setLocalAgents(data);
+          dispatch(setAgents(data));
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setIsLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [dispatch]);
+
+  const filteredAgents = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    if (!query) return agents;
+
+    return agents.filter(
+      (agent) =>
+        agent.name?.toLowerCase().includes(query) ||
+        agent.instructions?.toLowerCase().includes(query) ||
+        agent.knowledgeBase?.toLowerCase().includes(query),
+    );
+  }, [agents, searchQuery]);
+
+  const handleDelete = async (id) => {
+    setDeletingId(id);
+    const result = await deleteAgent(id);
+    setDeletingId(null);
+
+    if (result) {
+      const updated = agents.filter((agent) => agent._id !== id);
+      setLocalAgents(updated);
+      dispatch(setAgents(updated));
+      if (selectedAgent?._id === id) {
+        dispatch(setSelectedAgent(""));
+      }
+    }
+  };
+
+  const handleUseAgent = (agent) => {
+    dispatch(setSelectedAgent(agent));
+    navigate("/");
+  };
+
+  return (
+    <div className="relative isolate min-h-screen w-full overflow-x-hidden bg-[radial-gradient(ellipse_80%_60%_at_50%_0%,#2b2f3a_0%,#191b21_55%,#121317_100%)] text-white">
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_40%,rgba(0,0,0,0.35)_100%)]" />
+
+      {/* Top Bar */}
+      <header className="relative z-10 flex w-full items-center justify-between px-6 py-5 sm:px-10">
+        <button
+          type="button"
+          onClick={() => navigate("/")}
+          className="flex items-center gap-3 text-left transition hover:opacity-90"
+        >
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white text-black shadow-sm">
+            <Workflow className="h-5 w-5" />
+          </div>
+          <span className="text-sm font-medium tracking-tight text-white">
+            Automate AI
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => navigate("/")}
+          className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2 text-xs font-medium text-slate-300 transition hover:bg-white/10 hover:text-white"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          <span>Back to chat</span>
+        </button>
+      </header>
+
+      {/* Main Content */}
+      <main className="relative z-10 mx-auto w-full max-w-6xl px-6 pb-16 pt-6 sm:px-10">
+        {/* Hero Header */}
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+          <div>
+            <div className="inline-flex items-center gap-2 text-xs font-medium uppercase tracking-widest text-indigo-300/80">
+              <Bot className="h-3.5 w-3.5" />
+              <span>Agent Workspace</span>
+            </div>
+            <h1 className="mt-2 text-3xl font-bold tracking-tight text-white sm:text-4xl">
+              My Agents
+            </h1>
+            <p className="mt-1.5 text-sm text-slate-400">
+              Manage your AI agents and choose one to get started.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => navigate("/create-agent")}
+            className="inline-flex items-center gap-2 self-start rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-slate-950 shadow-sm transition hover:bg-slate-200 sm:self-auto"
+          >
+            <Plus className="h-4 w-4" />
+            <span>Create agent</span>
+          </button>
+        </div>
+
+        {/* Search & Count */}
+        <div className="mt-8 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+          <div className="relative w-full max-w-sm">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              placeholder="Search agents..."
+              className="w-full rounded-xl border border-white/10 bg-[#14151a]/90 py-2.5 pl-10 pr-4 text-sm text-white placeholder:text-slate-500 focus:border-white/25 focus:outline-none"
+            />
+          </div>
+
+          <span className="text-xs font-medium text-slate-400">
+            {filteredAgents.length}{" "}
+            {filteredAgents.length === 1 ? "Agent" : "Agents"}
+          </span>
+        </div>
+
+        {/* Agents List / Empty State */}
+        <div className="mt-6">
+          {isLoading ? (
+            <div className="rounded-2xl border border-white/10 bg-[#14151a]/70 px-6 py-20 text-center text-sm text-slate-400">
+              Loading agents...
+            </div>
+          ) : filteredAgents.length === 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-2xl border border-white/10 bg-[#14151a]/70 px-6 py-20 text-center">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-slate-950 shadow-lg">
+                <Bot className="h-6 w-6" />
+              </div>
+              <h2 className="mt-5 text-base font-semibold text-white">
+                {searchQuery.trim() ? "No matching agents" : "No agents yet"}
+              </h2>
+              <p className="mt-1 text-sm text-slate-400">
+                {searchQuery.trim()
+                  ? "Try a different search term."
+                  : "Create your first AI agent to get started."}
+              </p>
+            </div>
+          ) : (
+            <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              {filteredAgents.map((agent) => (
+                <div
+                  key={agent._id}
+                  className="flex flex-col justify-between rounded-2xl border border-white/10 bg-[#14151a]/90 p-6 transition hover:border-white/20"
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-slate-950 shadow-sm">
+                        <Bot className="h-6 w-6" />
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(agent._id)}
+                        disabled={deletingId === agent._id}
+                        aria-label={`Delete ${agent.name || "agent"}`}
+                        className="rounded-lg p-1.5 text-slate-500 transition hover:bg-red-500/10 hover:text-red-400 disabled:opacity-50"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+
+                    <h3 className="mt-5 text-lg font-semibold text-white">
+                      {agent.name || "Untitled Agent"}
+                    </h3>
+                    <p className="mt-1.5 line-clamp-2 text-sm text-slate-400">
+                      {agent.instructions || agent.knowledgeBase}
+                    </p>
+                  </div>
+
+                  <div>
+                    <div className="my-5 h-px bg-white/10" />
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs text-slate-500">My Agents</span>
+                      <button
+                        type="button"
+                        onClick={() => handleUseAgent(agent)}
+                        className="inline-flex items-center gap-1.5 text-sm font-medium text-white transition hover:text-slate-300"
+                      >
+                        <span>Use agent</span>
+                        <ArrowRight className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </main>
+    </div>
+  );
+};
+
+export default Agents;
