@@ -15,7 +15,7 @@ import ReactMarkdown from "react-markdown";
 import { useNavigate } from "react-router-dom";
 import remarkGfm from "remark-gfm";
 import { getAllAgents } from "../../features/agent.js";
-import { chat, getChatHistory } from "../../features/chat.js";
+import { agentchat, chat, getChatHistory } from "../../features/chat.js";
 import { logout } from "../../features/auth.js";
 import { setAgents, setSelectedAgent } from "../redux/agentSlice.js";
 import { setUserData } from "../redux/userSlice.js";
@@ -65,6 +65,8 @@ const Home = () => {
   const [attachedImage, setAttachedImage] = useState(null);
   const [messages, setMessages] = useState([]);
   const [isSending, setIsSending] = useState(false);
+  const [pendingApproval, setPendingApproval] = useState(null);
+  const [threadId, setThreadId] = useState(null);
 
   const navMenuRef = useRef(null);
   const profileMenuRef = useRef(null);
@@ -112,17 +114,40 @@ const Home = () => {
 
   useEffect(() => {
     let active = true;
+    setPendingApproval(null);
 
-    getChatHistory(selectedAgent?._id).then((history) => {
+    const userKey = userData?._id || userData?.email || "anonymous";
+    const storageKey = `automateai:thread:${userKey}:${selectedAgent?._id || "default"}`;
+    let conversationId = localStorage.getItem(storageKey);
+    if (!conversationId) {
+      conversationId =
+        typeof globalThis.crypto?.randomUUID === "function"
+          ? globalThis.crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      localStorage.setItem(storageKey, conversationId);
+    }
+
+    setThreadId(conversationId);
+
+    getChatHistory(selectedAgent?._id, conversationId).then((history) => {
       if (active) {
-        setMessages(history);
+        setMessages(history.messages);
+        setPendingApproval(
+          history.pendingApproval
+            ? {
+                ...history.pendingApproval,
+                agentId: selectedAgent?._id,
+                threadId: conversationId,
+              }
+            : null,
+        );
       }
     });
 
     return () => {
       active = false;
     };
-  }, [selectedAgent?._id]);
+  }, [selectedAgent?._id, userData?._id, userData?.email]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -151,7 +176,12 @@ const Home = () => {
   const handleSendMessage = async (event) => {
     event?.preventDefault();
     const trimmed = prompt.trim();
-    if ((!trimmed && !attachedImage) || isSending) return;
+    if (
+      (!trimmed && !attachedImage) ||
+      isSending ||
+      pendingApproval ||
+      !threadId
+    ) return;
 
     const userMsg = {
       id: Date.now(),
@@ -166,7 +196,23 @@ const Home = () => {
     setIsSending(true);
 
     try {
-      const data = await chat(trimmed || "Analyze this image.", selectedAgent?._id);
+      const data = selectedAgent?._id
+        ? await agentchat(
+            trimmed || "Analyze this image.",
+            selectedAgent._id,
+            threadId,
+          )
+        : await chat(trimmed || "Analyze this image.", threadId);
+
+      if (data?.pendingApproval) {
+        setPendingApproval({
+          ...data.pendingApproval,
+          agentId: selectedAgent._id,
+          threadId,
+        });
+        return;
+      }
+
       const assistantMsg = {
         id: Date.now() + 1,
         role: "assistant",
@@ -181,6 +227,53 @@ const Home = () => {
         ...prev,
         {
           id: Date.now() + 1,
+          role: "assistant",
+          content: errorMessage,
+        },
+      ]);
+    } finally {
+      setIsSending(false);
+    }
+  };
+
+  const handleApprovalDecision = async (approved) => {
+    if (!pendingApproval || isSending) return;
+
+    setIsSending(true);
+    try {
+      const data = await agentchat(
+        undefined,
+        pendingApproval.agentId,
+        pendingApproval.threadId,
+        approved,
+      );
+
+      if (data?.pendingApproval) {
+        setPendingApproval({
+          ...data.pendingApproval,
+          agentId: pendingApproval.agentId,
+          threadId: pendingApproval.threadId,
+        });
+        return;
+      }
+
+      setPendingApproval(null);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: Date.now(),
+          role: "assistant",
+          content: data?.lastMessage || "No response received.",
+        },
+      ]);
+    } catch (error) {
+      const errorMessage =
+        error?.response?.data?.message ||
+        "Failed to submit your approval decision. Please try again.";
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: Date.now(),
           role: "assistant",
           content: errorMessage,
         },
@@ -465,6 +558,46 @@ const Home = () => {
                     </div>
                   ),
                 )}
+                {pendingApproval && (
+                  <section className="rounded-2xl border border-amber-400/30 bg-amber-400/5 p-4">
+                    <p className="text-sm font-medium text-amber-200">
+                      {pendingApproval.message}
+                    </p>
+                    <div className="mt-3 space-y-3">
+                      {pendingApproval.actions?.map((action) => (
+                        <div
+                          key={action.id || action.name}
+                          className="rounded-xl bg-black/20 p-3"
+                        >
+                          <p className="text-sm font-medium text-white">
+                            {action.name.replaceAll("_", " ")}
+                          </p>
+                          <pre className="mt-2 overflow-x-auto whitespace-pre-wrap text-xs text-slate-300">
+                            {JSON.stringify(action.args ?? {}, null, 2)}
+                          </pre>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="mt-4 flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleApprovalDecision(false)}
+                        disabled={isSending}
+                        className="rounded-xl border border-white/15 px-3 py-2 text-xs font-medium text-slate-200 transition hover:bg-white/10 disabled:opacity-50"
+                      >
+                        Reject
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleApprovalDecision(true)}
+                        disabled={isSending}
+                        className="rounded-xl bg-amber-300 px-3 py-2 text-xs font-semibold text-black transition hover:bg-amber-200 disabled:opacity-50"
+                      >
+                        Approve and continue
+                      </button>
+                    </div>
+                  </section>
+                )}
                 {isSending && (
                   <div className="flex items-start gap-3">
                     <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white text-black shadow-sm">
@@ -503,8 +636,13 @@ const Home = () => {
                 value={prompt}
                 onChange={(event) => setPrompt(event.target.value)}
                 onKeyDown={handleKeyDown}
-                placeholder="Ask me anything..."
-                className="w-full resize-none bg-transparent px-1 text-sm text-white placeholder:text-slate-500 focus:outline-none"
+                placeholder={
+                  pendingApproval
+                    ? "Approve or reject the pending action to continue..."
+                    : "Ask me anything..."
+                }
+                disabled={Boolean(pendingApproval)}
+                className="w-full resize-none bg-transparent px-1 text-sm text-white placeholder:text-slate-500 focus:outline-none disabled:opacity-50"
               />
 
               <div className="mt-2 flex items-center justify-between">
@@ -519,8 +657,9 @@ const Home = () => {
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
+                    disabled={Boolean(pendingApproval)}
                     aria-label="Upload image"
-                    className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-white/10 hover:text-white"
+                    className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-white/10 hover:text-white disabled:opacity-50"
                   >
                     <ImagePlus className="h-4 w-4" />
                   </button>
@@ -530,6 +669,7 @@ const Home = () => {
                     <button
                       type="button"
                       onClick={() => setIsAgentMenuOpen((prev) => !prev)}
+                      disabled={Boolean(pendingApproval)}
                       className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-[#23252d] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-white/10"
                     >
                       <Bot className="h-3.5 w-3.5 text-slate-300" />
@@ -592,7 +732,11 @@ const Home = () => {
 
                 <button
                   type="submit"
-                  disabled={(!prompt.trim() && !attachedImage) || isSending}
+                  disabled={
+                    (!prompt.trim() && !attachedImage) ||
+                    isSending ||
+                    Boolean(pendingApproval)
+                  }
                   aria-label="Send message"
                   className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-black transition hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-40"
                 >

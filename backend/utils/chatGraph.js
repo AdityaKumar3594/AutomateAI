@@ -4,6 +4,7 @@ import { MessagesAnnotation, StateGraph } from "@langchain/langgraph";
 import { MongoDBSaver } from "@langchain/langgraph-checkpoint-mongodb";
 import { MongoClient } from "mongodb";
 import dotenv from "dotenv";
+import { limitMessagesContent } from "./messageContent.js";
 
 dotenv.config();
 
@@ -21,8 +22,8 @@ const checkpointer = new MongoDBSaver({client, dbName:"langgraph",});
 const chatNode = async (state, config) => {
     const systemPrompt = config?.configurable?.systemPrompt;
     const messages = systemPrompt
-        ? [new SystemMessage(systemPrompt), ...state.messages]
-        : state.messages;
+        ? [new SystemMessage(systemPrompt), ...limitMessagesContent(state.messages)]
+        : limitMessagesContent(state.messages);
     const response = await llm.invoke(messages);
 
     return {
