@@ -13,6 +13,7 @@ import { ToolNode } from "@langchain/langgraph/prebuilt";
 import dotenv from "dotenv";
 import { z } from "zod";
 import { getMcpTools } from "../mcp/langgraph-mcp.js";
+import { createIntegrationTools } from "./integrationTools.js";
 import { limitMessageContent, limitMessagesContent } from "./messageContent.js";
 
 dotenv.config();
@@ -37,7 +38,7 @@ const approvalTools = new Set([
 const findTool = (tools, names) =>
    tools.find((tool) => names.includes(tool.name));
 
-export const createAgentGraph = async (agent) => {
+export const createAgentGraph = async (agent, userId) => {
 
    const mcpTools = await getMcpTools();
 
@@ -61,6 +62,7 @@ export const createAgentGraph = async (agent) => {
          func: async ({ query }) =>
             limitMessageContent(await webSearchMCPTool.invoke({ query })),
       }),
+      ...createIntegrationTools(userId),
    ];
 
    const llmWithTools = llm.bindTools(finalTools);

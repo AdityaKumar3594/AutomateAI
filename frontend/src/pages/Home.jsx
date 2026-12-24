@@ -349,6 +349,10 @@ const Home = () => {
                             navigate("/agents");
                             return;
                           }
+                          if (item.id === "integrations") {
+                            navigate("/integrations");
+                            return;
+                          }
                           setActiveTab(item.id);
                         }}
                         className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition ${

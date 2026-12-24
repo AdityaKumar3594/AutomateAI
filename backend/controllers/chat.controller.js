@@ -117,7 +117,7 @@ export const agentchat = async (req, res) => {
       });
     }
 
-    const agentGraph = await createAgentGraph(agent);
+    const agentGraph = await createAgentGraph(agent, req.user._id);
     const conversationId = resolveThreadId(threadId, userId, agent._id.toString());
     const memoryKey = buildAgentMemoryKey(
       buildUserScopedThreadId(userId, conversationId),
@@ -203,7 +203,7 @@ export const getChatHistory = async (req, res) => {
         buildUserScopedThreadId(userId, conversationId),
         agent._id.toString(),
       );
-      graph = await createAgentGraph(agent);
+      graph = await createAgentGraph(agent, req.user._id);
     } else {
       const conversationId = resolveThreadId(threadId, userId);
       checkpointThreadId = buildUserScopedThreadId(userId, conversationId);
