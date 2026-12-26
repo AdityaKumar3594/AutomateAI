@@ -201,12 +201,16 @@ export const connectMeta = async (req, res) => {
     );
 
     const url = generateMetaAuthUrl(state);
+    console.info(
+      `[Meta OAuth] Initiated OAuth for user=${userId} redirect_uri=${process.env.META_REDIRECT_URI} config_id=${process.env.META_CONFIG_ID}`,
+    );
 
     return res.status(200).json({
       success: true,
       url,
     });
   } catch (error) {
+    console.error(`[Meta OAuth] Initiation failed: ${error.message || error}`);
     return res.status(500).json({
       success: false,
       message: `connect meta error: ${error.message || error}`,
@@ -216,20 +220,43 @@ export const connectMeta = async (req, res) => {
 
 export const metaCallback = async (req, res) => {
   try {
-    const { code, state, error, error_description: errorDescription } = req.query;
+    const {
+      code,
+      state,
+      error,
+      error_reason: errorReason,
+      error_description: errorDescription,
+    } = req.query;
+
+    console.info(
+      `[Meta OAuth] Callback received hasCode=${Boolean(code)} hasState=${Boolean(state)} error=${error || "none"}`,
+    );
+
     if (error) {
+      const reason = errorDescription || errorReason || error;
+      console.error(`[Meta OAuth] Authorization error from Meta: ${reason}`);
       return res.redirect(
-        `${getFrontendUrl()}/integrations?meta=error&reason=${encodeURIComponent(errorDescription || error)}`,
+        `${getFrontendUrl()}/integrations?meta=error&reason=${encodeURIComponent(reason)}`,
       );
     }
 
     if (!code || !state) {
+      console.warn("[Meta OAuth] Callback missing code or state");
       return res.status(400).json({ message: "Missing OAuth code or state" });
     }
 
-    const decoded = jwt.verify(state, process.env.JWT_SECRET);
+    let decoded;
+    try {
+      decoded = jwt.verify(state, process.env.JWT_SECRET);
+    } catch (verifyError) {
+      console.error(`[Meta OAuth] Invalid or expired state JWT: ${verifyError.message}`);
+      return res.redirect(
+        `${getFrontendUrl()}/integrations?meta=error&reason=${encodeURIComponent("OAuth session expired or invalid. Please try connecting again.")}`,
+      );
+    }
 
     if (decoded.purpose !== "meta-oauth") {
+      console.error("[Meta OAuth] State JWT purpose mismatch");
       return res.status(400).json({ message: "Invalid oauth state" });
     }
 
@@ -280,22 +307,28 @@ export const metaCallback = async (req, res) => {
       connection.tokens.expiresAt = new Date(
         Date.now() + Number(tokenData.expires_in) * 1000,
       );
+    } else {
+      connection.tokens.expiresAt = null;
     }
 
     connection.metadata = {
       ...(connection.metadata || {}),
-      pageId,
-      pageName,
       instagramBusinessAccountId: instagramAccount.id,
+      accountType: instagramAccount.accountType || "",
+      ...(pageId ? { pageId, pageName } : {}),
     };
 
     connection.status = "connected";
     connection.connectedAt = new Date();
 
     await connection.save();
+    console.info(
+      `[Meta OAuth] Connected Instagram account id=${instagramAccount.id} username=@${instagramAccount.username || "unknown"} for user=${decoded.userId}`,
+    );
 
     return res.redirect(`${getFrontendUrl()}/integrations?meta=connected`);
   } catch (error) {
+    console.error(`[Meta OAuth] Callback error: ${error.message || error}`);
     return res.redirect(
       `${getFrontendUrl()}/integrations?meta=error&reason=${encodeURIComponent(error.message || "Meta callback error")}`,
     );

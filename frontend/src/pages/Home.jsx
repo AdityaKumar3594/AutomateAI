@@ -1,11 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertTriangle,
   ArrowUp,
   Bot,
   ChevronDown,
-  ImagePlus,
+  Clock,
   LogOut,
+  Paperclip,
   Plus,
+  RotateCcw,
   SlidersHorizontal,
   Workflow,
   X,
@@ -15,40 +18,125 @@ import ReactMarkdown from "react-markdown";
 import { useNavigate } from "react-router-dom";
 import remarkGfm from "remark-gfm";
 import { getAllAgents } from "../../features/agent.js";
-import { agentchat, chat, getChatHistory } from "../../features/chat.js";
+import {
+  getChatHistory,
+  streamChat,
+  uploadChatImage,
+} from "../../features/chat.js";
+import { getIntegrations } from "../../features/integration.js";
 import { logout } from "../../features/auth.js";
 import { setAgents, setSelectedAgent } from "../redux/agentSlice.js";
 import { setUserData } from "../redux/userSlice.js";
+import ActionCard from "../components/ActionCard.jsx";
+import ActivityDrawer from "../components/ActivityDrawer.jsx";
 import CreateAgent from "./CreateAgent.jsx";
 
-const NAV_ITEMS = [
-  { id: "agents", label: "My Agents", icon: Bot },
-  { id: "create", label: "Create New Agent", icon: Plus },
-  { id: "integrations", label: "Integration", icon: SlidersHorizontal },
+const SUGGESTION_CHIPS = [
+  {
+    emoji: "⏰",
+    label: "Remind me at 10 PM about my exam",
+    prompt: "Remind me at 10 PM about my exam",
+  },
+  {
+    emoji: "📅",
+    label: "Schedule a meeting tomorrow at 11 AM",
+    prompt: "Schedule a meeting tomorrow at 11 AM",
+  },
+  {
+    emoji: "📧",
+    label: "Send an email to my manager",
+    prompt: "Send an email to my manager",
+  },
+  {
+    emoji: "📁",
+    label: "Upload and share a file",
+    prompt: "Upload and share a file",
+  },
 ];
 
-const INTEGRATIONS = [
-  {
-    name: "Webhooks",
-    description: "Trigger workflows from any external HTTP event.",
-    status: "Ready",
-  },
-  {
-    name: "Gmail",
-    description: "Read incoming emails and automate replies.",
-    status: "Connect",
-  },
-  {
-    name: "Slack",
-    description: "Post updates and respond in team channels.",
-    status: "Connect",
-  },
-  {
-    name: "Google Sheets",
-    description: "Append rows and sync structured records.",
-    status: "Connect",
-  },
-];
+const TOOL_PROVIDER_MAP = {
+  "read emails": "google",
+  read_emails: "google",
+  "send emails": "google",
+  "send email": "google",
+  send_emails: "google",
+  send_email: "google",
+  "read calendar": "google",
+  "get events schedule": "google",
+  get_events_schedule: "google",
+  "create calendar event": "google",
+  "create calendar events": "google",
+  create_calendar_event: "google",
+  "publish instagram image": "meta",
+  instagram: "meta",
+  publish_instagram_image: "meta",
+};
+
+const getMissingProviders = (agent, connectedProviders) => {
+  if (!agent?.tools?.length) return [];
+  const required = new Set();
+  for (const raw of agent.tools) {
+    const key = String(raw || "").trim().toLowerCase().replace(/\s+/g, " ");
+    const provider = TOOL_PROVIDER_MAP[key];
+    if (provider && !connectedProviders.has(provider)) {
+      required.add(provider);
+    }
+  }
+  return [...required];
+};
+
+const generateThreadId = () =>
+  typeof globalThis.crypto?.randomUUID === "function"
+    ? globalThis.crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+const formatActivityTime = (date = new Date()) =>
+  new Intl.DateTimeFormat(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(date);
+
+const describeApprovedAction = (action) => {
+  const args = action?.args || {};
+  switch (action?.name) {
+    case "create_calendar_event":
+      return {
+        type: "calendar",
+        title: "Event Created",
+        detail: args.summary || "Calendar event",
+        app: "Google Calendar",
+        time: formatActivityTime(),
+        status: "Active",
+      };
+    case "send_email":
+      return {
+        type: "email",
+        title: "Email Sent",
+        detail: args.subject || args.to || "Outgoing email",
+        app: "Gmail",
+        time: formatActivityTime(),
+        status: "Done",
+      };
+    case "publish_instagram_image":
+      return {
+        type: "instagram",
+        title: "Image Published",
+        detail: args.caption ? args.caption.slice(0, 60) : "Instagram post",
+        app: "Instagram",
+        time: formatActivityTime(),
+        status: "Done",
+      };
+    default:
+      return {
+        type: "action",
+        title: (action?.name || "Action").replaceAll("_", " "),
+        detail: "",
+        app: "Automate AI",
+        time: formatActivityTime(),
+        status: "Done",
+      };
+  }
+};
 
 const Home = () => {
   const dispatch = useDispatch();
@@ -57,22 +145,68 @@ const Home = () => {
   const agents = useSelector((state) => state.agent.agents);
   const selectedAgent = useSelector((state) => state.agent.selectedAgent);
 
-  const [activeTab, setActiveTab] = useState("home");
-  const [isNavOpen, setIsNavOpen] = useState(false);
+  const [activeView, setActiveView] = useState("home");
+  const [isActivityOpen, setIsActivityOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isAgentMenuOpen, setIsAgentMenuOpen] = useState(false);
+
   const [prompt, setPrompt] = useState("");
   const [attachedImage, setAttachedImage] = useState(null);
+  const [isUploadingImage, setIsUploadingImage] = useState(false);
   const [messages, setMessages] = useState([]);
   const [isSending, setIsSending] = useState(false);
   const [pendingApproval, setPendingApproval] = useState(null);
   const [threadId, setThreadId] = useState(null);
+  const [integrations, setIntegrations] = useState([]);
+  const [activities, setActivities] = useState([]);
 
-  const navMenuRef = useRef(null);
   const profileMenuRef = useRef(null);
   const agentMenuRef = useRef(null);
   const fileInputRef = useRef(null);
+  const textareaRef = useRef(null);
   const messagesEndRef = useRef(null);
+
+  const userKey = userData?._id || userData?.email || "anonymous";
+  const activityStorageKey = `automateai:activity:${userKey}`;
+
+  // Load saved activity list
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(activityStorageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) setActivities(parsed);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [activityStorageKey]);
+
+  const recordActivity = (item) => {
+    const entry = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      ...item,
+    };
+    setActivities((prev) => {
+      const next = [entry, ...prev].slice(0, 50);
+      try {
+        localStorage.setItem(activityStorageKey, JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+    return entry;
+  };
+
+  const handleClearActivity = () => {
+    setActivities([]);
+    try {
+      localStorage.removeItem(activityStorageKey);
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   useEffect(() => {
     if (agents !== null) return;
@@ -90,10 +224,24 @@ const Home = () => {
   }, [agents, dispatch]);
 
   useEffect(() => {
+    let active = true;
+    getIntegrations()
+      .then((list) => {
+        if (active && Array.isArray(list)) {
+          setIntegrations(list);
+        }
+      })
+      .catch(() => {
+        // non-blocking
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
     const handleClickOutside = (event) => {
-      if (navMenuRef.current && !navMenuRef.current.contains(event.target)) {
-        setIsNavOpen(false);
-      }
       if (
         profileMenuRef.current &&
         !profileMenuRef.current.contains(event.target)
@@ -112,18 +260,15 @@ const Home = () => {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
+  // Keep a persistent session thread per user & selected agent (no sidebar needed)
   useEffect(() => {
     let active = true;
     setPendingApproval(null);
 
-    const userKey = userData?._id || userData?.email || "anonymous";
     const storageKey = `automateai:thread:${userKey}:${selectedAgent?._id || "default"}`;
     let conversationId = localStorage.getItem(storageKey);
     if (!conversationId) {
-      conversationId =
-        typeof globalThis.crypto?.randomUUID === "function"
-          ? globalThis.crypto.randomUUID()
-          : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      conversationId = generateThreadId();
       localStorage.setItem(storageKey, conversationId);
     }
 
@@ -131,7 +276,7 @@ const Home = () => {
 
     getChatHistory(selectedAgent?._id, conversationId).then((history) => {
       if (active) {
-        setMessages(history.messages);
+        setMessages(history.messages || []);
         setPendingApproval(
           history.pendingApproval
             ? {
@@ -147,11 +292,34 @@ const Home = () => {
     return () => {
       active = false;
     };
-  }, [selectedAgent?._id, userData?._id, userData?.email]);
+  }, [selectedAgent?._id, userKey]);
+
+  // Auto-resize textarea
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }, [prompt]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, isSending]);
+  }, [messages, isSending, isUploadingImage, pendingApproval]);
+
+  const connectedProviders = useMemo(() => {
+    const set = new Set();
+    for (const item of integrations) {
+      if (item.status === "connected" && item.provider) {
+        set.add(item.provider);
+      }
+    }
+    return set;
+  }, [integrations]);
+
+  const missingProviders = useMemo(
+    () => getMissingProviders(selectedAgent, connectedProviders),
+    [selectedAgent, connectedProviders],
+  );
 
   const handleLogout = async () => {
     try {
@@ -163,66 +331,196 @@ const Home = () => {
     }
   };
 
+  const handleResetSession = () => {
+    const storageKey = `automateai:thread:${userKey}:${selectedAgent?._id || "default"}`;
+    const freshId = generateThreadId();
+    localStorage.setItem(storageKey, freshId);
+    setThreadId(freshId);
+    setMessages([]);
+    setPendingApproval(null);
+    setActiveView("home");
+    setIsProfileOpen(false);
+  };
+
   const handleImageChange = (event) => {
     const file = event.target.files?.[0];
     if (!file) return;
     setAttachedImage({
       name: file.name,
       url: URL.createObjectURL(file),
+      file,
     });
     event.target.value = "";
   };
 
-  const handleSendMessage = async (event) => {
-    event?.preventDefault();
-    const trimmed = prompt.trim();
+  const runStreamTurn = async ({
+    message,
+    targetAgentId,
+    targetThreadId,
+    imageUrl,
+    approvalDecision,
+  }) => {
+    const assistantMsgId = Date.now() + 1;
+    let assistantInserted = false;
+
+    const appendToken = (delta) => {
+      if (!delta) return;
+      if (!assistantInserted) {
+        assistantInserted = true;
+        setMessages((prev) => [
+          ...prev,
+          { id: assistantMsgId, role: "assistant", content: delta },
+        ]);
+      } else {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === assistantMsgId
+              ? { ...m, content: `${m.content}${delta}` }
+              : m,
+          ),
+        );
+      }
+    };
+
+    await streamChat({
+      message,
+      agentId: targetAgentId,
+      threadId: targetThreadId,
+      imageUrl,
+      approvalDecision,
+      onToken: appendToken,
+      onApproval: (approval) => {
+        if (approval) {
+          setPendingApproval({
+            ...approval,
+            agentId: targetAgentId,
+            threadId: targetThreadId,
+          });
+        }
+      },
+      onDone: (lastMessage) => {
+        if (!assistantInserted && lastMessage) {
+          assistantInserted = true;
+          setMessages((prev) => [
+            ...prev,
+            { id: assistantMsgId, role: "assistant", content: lastMessage },
+          ]);
+        } else if (!assistantInserted) {
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: assistantMsgId,
+              role: "assistant",
+              content: "Done.",
+            },
+          ]);
+        }
+      },
+      onError: (errMsg) => {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: Date.now() + 2,
+            role: "assistant",
+            content: errMsg || "Something went wrong. Please try again.",
+          },
+        ]);
+      },
+    });
+  };
+
+  const sendPrompt = async (overrideText) => {
+    const rawText = typeof overrideText === "string" ? overrideText : prompt;
+    const trimmed = rawText.trim();
+    const currentImage = typeof overrideText === "string" ? null : attachedImage;
+
     if (
-      (!trimmed && !attachedImage) ||
+      (!trimmed && !currentImage) ||
       isSending ||
+      isUploadingImage ||
       pendingApproval ||
       !threadId
-    ) return;
+    )
+      return;
 
     const userMsg = {
       id: Date.now(),
       role: "user",
       content: trimmed,
-      image: attachedImage,
+      image: currentImage
+        ? { name: currentImage.name, url: currentImage.url }
+        : null,
     };
 
     setMessages((prev) => [...prev, userMsg]);
-    setPrompt("");
-    setAttachedImage(null);
+    if (typeof overrideText !== "string") {
+      setPrompt("");
+      setAttachedImage(null);
+    }
     setIsSending(true);
 
+    let uploadedImageUrl = null;
     try {
-      const data = selectedAgent?._id
-        ? await agentchat(
-            trimmed || "Analyze this image.",
-            selectedAgent._id,
-            threadId,
-          )
-        : await chat(trimmed || "Analyze this image.", threadId);
-
-      if (data?.pendingApproval) {
-        setPendingApproval({
-          ...data.pendingApproval,
-          agentId: selectedAgent._id,
-          threadId,
-        });
-        return;
+      if (currentImage?.file) {
+        setIsUploadingImage(true);
+        const uploaded = await uploadChatImage(currentImage.file);
+        uploadedImageUrl = uploaded?.url || null;
+        if (uploadedImageUrl) {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === userMsg.id && m.image
+                ? { ...m, image: { ...m.image, url: uploadedImageUrl } }
+                : m,
+            ),
+          );
+          const actionEntry = recordActivity({
+            type: "upload",
+            title: "File Uploaded",
+            detail: currentImage.name,
+            app: "Cloudinary",
+            time: formatActivityTime(),
+            status: "Done",
+          });
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: Date.now() + 0.5,
+              role: "action",
+              action: actionEntry,
+            },
+          ]);
+        }
       }
+    } catch (uploadError) {
+      const uploadMessage =
+        uploadError?.response?.data?.message ||
+        uploadError?.message ||
+        "Image upload failed.";
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: Date.now() + 1,
+          role: "assistant",
+          content: uploadMessage,
+        },
+      ]);
+      setIsUploadingImage(false);
+      setIsSending(false);
+      return;
+    } finally {
+      setIsUploadingImage(false);
+    }
 
-      const assistantMsg = {
-        id: Date.now() + 1,
-        role: "assistant",
-        content: data?.lastMessage || "No response received.",
-      };
-      setMessages((prev) => [...prev, assistantMsg]);
+    try {
+      await runStreamTurn({
+        message: trimmed || "Analyze this image.",
+        targetAgentId: selectedAgent?._id,
+        targetThreadId: threadId,
+        imageUrl: uploadedImageUrl,
+      });
     } catch (error) {
       const errorMessage =
-        error?.response?.data?.message ||
-        "Failed to get a response. Please try again.";
+        error?.message || "Failed to execute request. Please try again.";
       setMessages((prev) => [
         ...prev,
         {
@@ -236,39 +534,39 @@ const Home = () => {
     }
   };
 
+  const handleSubmit = (event) => {
+    event?.preventDefault();
+    sendPrompt();
+  };
+
   const handleApprovalDecision = async (approved) => {
     if (!pendingApproval || isSending) return;
 
+    const approvalSnapshot = pendingApproval;
     setIsSending(true);
+    setPendingApproval(null);
+
     try {
-      const data = await agentchat(
-        undefined,
-        pendingApproval.agentId,
-        pendingApproval.threadId,
-        approved,
-      );
+      await runStreamTurn({
+        targetAgentId: approvalSnapshot.agentId,
+        targetThreadId: approvalSnapshot.threadId,
+        approvalDecision: approved,
+      });
 
-      if (data?.pendingApproval) {
-        setPendingApproval({
-          ...data.pendingApproval,
-          agentId: pendingApproval.agentId,
-          threadId: pendingApproval.threadId,
+      if (approved && Array.isArray(approvalSnapshot.actions)) {
+        const cards = approvalSnapshot.actions.map((act) => {
+          const entry = recordActivity(describeApprovedAction(act));
+          return {
+            id: `${Date.now()}-${act.id || act.name}`,
+            role: "action",
+            action: entry,
+          };
         });
-        return;
+        setMessages((prev) => [...prev, ...cards]);
       }
-
-      setPendingApproval(null);
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: Date.now(),
-          role: "assistant",
-          content: data?.lastMessage || "No response received.",
-        },
-      ]);
     } catch (error) {
       const errorMessage =
-        error?.response?.data?.message ||
+        error?.message ||
         "Failed to submit your approval decision. Please try again.";
       setMessages((prev) => [
         ...prev,
@@ -286,7 +584,7 @@ const Home = () => {
   const handleKeyDown = (event) => {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      handleSendMessage();
+      sendPrompt();
     }
   };
 
@@ -298,89 +596,47 @@ const Home = () => {
   const agentList = Array.isArray(agents) ? agents : [];
 
   return (
-    <div className="relative isolate flex min-h-screen w-full flex-col overflow-x-hidden bg-[radial-gradient(ellipse_80%_60%_at_50%_0%,#2b2f3a_0%,#191b21_55%,#121317_100%)] text-white">
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_40%,rgba(0,0,0,0.35)_100%)]" />
-
-      {/* Top Navigation */}
-      <header className="relative z-30 flex w-full items-center justify-between px-6 py-5">
+    <div className="flex min-h-screen w-full flex-col bg-[#FAFAFA] text-zinc-900">
+      {/* Minimal Sticky Top Bar */}
+      <header className="sticky top-0 z-30 flex h-14 w-full items-center justify-between border-b border-zinc-200/80 bg-[#FAFAFA]/80 px-4 backdrop-blur-md sm:px-6">
         <button
           type="button"
-          onClick={() => setActiveTab("home")}
-          className="flex items-center gap-3 text-left transition hover:opacity-90"
+          onClick={() => setActiveView("home")}
+          className="flex items-center gap-2.5 text-left transition hover:opacity-80"
         >
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-black shadow-sm">
-            <Workflow className="h-5 w-5" />
+          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-zinc-900 text-white shadow-xs">
+            <Workflow className="h-4 w-4" />
           </div>
-          <span className="text-base font-medium tracking-tight text-white">
+          <span className="text-[15px] font-semibold tracking-tight text-zinc-900">
             Automate AI
           </span>
         </button>
 
-        <div className="flex items-center gap-3">
-          {/* Workflow Menu */}
-          <div className="relative" ref={navMenuRef}>
-            <button
-              type="button"
-              onClick={() => {
-                setIsNavOpen((prev) => !prev);
-                setIsProfileOpen(false);
-              }}
-              aria-label="Open automation menu"
-              className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white shadow-sm transition hover:bg-white/20"
-            >
-              <Workflow className="h-5 w-5" />
-            </button>
-
-            {isNavOpen && (
-              <div className="absolute right-0 mt-3 w-56 overflow-hidden rounded-2xl border border-white/10 bg-[#1c1e24]/95 p-1.5 shadow-2xl backdrop-blur-md">
-                {NAV_ITEMS.map((item, index) => {
-                  const Icon = item.icon;
-                  const isActive = activeTab === item.id;
-                  return (
-                    <div key={item.id}>
-                      {index > 0 && (
-                        <div className="my-1 h-px bg-white/10" />
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsNavOpen(false);
-                          if (item.id === "agents") {
-                            navigate("/agents");
-                            return;
-                          }
-                          if (item.id === "integrations") {
-                            navigate("/integrations");
-                            return;
-                          }
-                          setActiveTab(item.id);
-                        }}
-                        className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition ${
-                          isActive
-                            ? "bg-white text-black"
-                            : "text-slate-200 hover:bg-white hover:text-black"
-                        }`}
-                      >
-                        <Icon className="h-4 w-4 shrink-0" />
-                        <span>{item.label}</span>
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
+        <div className="flex items-center gap-2">
+          {/* Activity Drawer Trigger */}
+          <button
+            type="button"
+            onClick={() => {
+              setIsActivityOpen(true);
+              setIsProfileOpen(false);
+            }}
+            aria-label="Open recent activity"
+            title="Recent Activity"
+            className="relative flex h-9 w-9 items-center justify-center rounded-full text-zinc-600 transition hover:bg-zinc-200/70 hover:text-zinc-900"
+          >
+            <Clock className="h-[18px] w-[18px]" />
+            {activities.length > 0 && (
+              <span className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-emerald-500 ring-2 ring-[#FAFAFA]" />
             )}
-          </div>
+          </button>
 
-          {/* User Avatar Menu */}
+          {/* Profile / Settings Menu */}
           <div className="relative" ref={profileMenuRef}>
             <button
               type="button"
-              onClick={() => {
-                setIsProfileOpen((prev) => !prev);
-                setIsNavOpen(false);
-              }}
-              aria-label="Open user menu"
-              className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full bg-[#e65100] text-sm font-semibold text-white shadow-sm transition hover:opacity-90"
+              onClick={() => setIsProfileOpen((prev) => !prev)}
+              aria-label="Open profile and settings menu"
+              className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full border border-zinc-200 bg-zinc-900 text-xs font-semibold text-white transition hover:opacity-90"
             >
               {userData?.profilePicture ? (
                 <img
@@ -394,153 +650,241 @@ const Home = () => {
             </button>
 
             {isProfileOpen && (
-              <div className="absolute right-0 mt-3 w-64 overflow-hidden rounded-2xl border border-white/10 bg-[#1c1e24]/95 p-2 shadow-2xl backdrop-blur-md">
-                <div className="border-b border-white/10 px-3 py-2.5">
-                  <p className="truncate text-sm font-medium text-white">
+              <div className="animate-fade-in-up absolute right-0 mt-2 w-60 overflow-hidden rounded-2xl border border-zinc-200 bg-white p-1.5 shadow-xl shadow-zinc-900/5">
+                <div className="border-b border-zinc-100 px-3 py-2.5">
+                  <p className="truncate text-sm font-medium text-zinc-900">
                     {userData?.name || "User"}
                   </p>
                   {userData?.email && (
-                    <p className="truncate text-xs text-slate-400">
+                    <p className="truncate text-xs text-zinc-500">
                       {userData.email}
                     </p>
                   )}
                 </div>
 
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  className="mt-1.5 flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-red-400 transition hover:bg-white/10 hover:text-red-300"
-                >
-                  <LogOut className="h-4 w-4" />
-                  <span>Sign out</span>
-                </button>
+                <div className="py-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsProfileOpen(false);
+                      navigate("/agents");
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-zinc-700 transition hover:bg-zinc-100 hover:text-zinc-900"
+                  >
+                    <Bot className="h-4 w-4 text-zinc-500" />
+                    <span>My Agents</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsProfileOpen(false);
+                      setActiveView("create");
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-zinc-700 transition hover:bg-zinc-100 hover:text-zinc-900"
+                  >
+                    <Plus className="h-4 w-4 text-zinc-500" />
+                    <span>Create Agent</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsProfileOpen(false);
+                      navigate("/integrations");
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-zinc-700 transition hover:bg-zinc-100 hover:text-zinc-900"
+                  >
+                    <SlidersHorizontal className="h-4 w-4 text-zinc-500" />
+                    <span>Integrations</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleResetSession}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-zinc-700 transition hover:bg-zinc-100 hover:text-zinc-900"
+                  >
+                    <RotateCcw className="h-4 w-4 text-zinc-500" />
+                    <span>Clear view</span>
+                  </button>
+                </div>
+
+                <div className="border-t border-zinc-100 pt-1">
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-red-600 transition hover:bg-red-50"
+                  >
+                    <LogOut className="h-4 w-4" />
+                    <span>Sign out</span>
+                  </button>
+                </div>
               </div>
             )}
           </div>
         </div>
       </header>
 
-      {/* Main Workspace */}
-      <main className="relative z-10 flex flex-1 flex-col px-6 pb-8 pt-4">
-        {activeTab === "home" && (
-          <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-between">
+      {/* Main Content Area — Full width, centered max-w-[800px] */}
+      {activeView === "create" ? (
+        <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-8 sm:px-6">
+          <div className="rounded-2xl border border-zinc-200 bg-[#0d0e12] p-6 text-white shadow-sm sm:p-8">
+            <CreateAgent
+              embedded
+              onCancel={() => setActiveView("home")}
+              onSuccess={() => navigate("/agents")}
+            />
+          </div>
+        </main>
+      ) : (
+        <main className="mx-auto flex w-full max-w-[800px] flex-1 flex-col px-4 sm:px-6">
+          {/* Messages or Empty State */}
+          <div className="flex flex-1 flex-col">
             {messages.length === 0 ? (
               <div className="flex flex-1 flex-col items-center justify-center py-12 text-center">
-                <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white text-black shadow-lg">
-                  <Workflow className="h-7 w-7" />
+                <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-zinc-900 text-white shadow-sm">
+                  <Workflow className="h-5 w-5" />
                 </div>
-                <p className="mt-6 text-sm font-medium text-indigo-300/90">
-                  Hi, {userData?.name || "there"}
-                </p>
-                <h1 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-3xl">
-                  Can I help you with anything?
+                <h1 className="mt-5 text-2xl font-semibold tracking-tight text-zinc-900 sm:text-3xl">
+                  What should I automate today?
                 </h1>
-                <p className="mt-2.5 max-w-md text-xs text-slate-400 sm:text-sm">
-                  Ask questions, automate tasks, or upload an image to prepare
-                  an Instagram post.
+                <p className="mt-2 text-sm text-zinc-500">
+                  Give me an instruction and I&apos;ll get it done.
                 </p>
+
+                <div className="mt-8 grid w-full max-w-xl gap-2.5 sm:grid-cols-2">
+                  {SUGGESTION_CHIPS.map((chip) => (
+                    <button
+                      key={chip.label}
+                      type="button"
+                      onClick={() => sendPrompt(chip.prompt)}
+                      disabled={isSending || Boolean(pendingApproval)}
+                      className="flex items-center gap-2.5 rounded-xl border border-zinc-200 bg-white px-4 py-3 text-left text-[13px] font-medium text-zinc-700 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition hover:border-zinc-300 hover:bg-zinc-50 hover:text-zinc-900 disabled:opacity-50"
+                    >
+                      <span className="text-base leading-none">{chip.emoji}</span>
+                      <span className="leading-snug">{chip.label}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
             ) : (
-              <div className="flex-1 space-y-6 overflow-y-auto py-6">
-                {messages.map((msg) =>
-                  msg.role === "user" ? (
-                    <div key={msg.id} className="flex justify-end">
-                      <div className="max-w-lg rounded-2xl bg-[#23252d] px-4 py-2.5 text-sm text-white shadow-sm">
-                        {msg.image && (
-                          <img
-                            src={msg.image.url}
-                            alt={msg.image.name}
-                            className="mb-2 max-h-48 rounded-xl object-cover"
-                          />
-                        )}
-                        {msg.content && <p>{msg.content}</p>}
+              <div className="flex-1 space-y-5 py-6">
+                {messages.map((msg) => {
+                  if (msg.role === "action") {
+                    return (
+                      <div key={msg.id} className="flex justify-start pl-10">
+                        <ActionCard action={msg.action} />
                       </div>
-                    </div>
-                  ) : (
-                    <div key={msg.id} className="flex items-start gap-3">
-                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white text-black shadow-sm">
-                        <Workflow className="h-4 w-4" />
+                    );
+                  }
+
+                  if (msg.role === "user") {
+                    return (
+                      <div
+                        key={msg.id}
+                        className="animate-fade-in-up flex justify-end"
+                      >
+                        <div className="max-w-[85%] rounded-2xl rounded-br-md bg-zinc-900 px-4 py-2.5 text-sm leading-relaxed text-white shadow-xs sm:max-w-lg">
+                          {msg.image && (
+                            <img
+                              src={msg.image.url}
+                              alt={msg.image.name}
+                              className="mb-2 max-h-56 rounded-xl object-cover"
+                            />
+                          )}
+                          {msg.content && <p>{msg.content}</p>}
+                        </div>
                       </div>
-                      <div className="min-w-0 flex-1 pt-0.5 text-sm leading-relaxed text-slate-200">
+                    );
+                  }
+
+                  return (
+                    <div
+                      key={msg.id}
+                      className="animate-fade-in-up flex items-start gap-3"
+                    >
+                      <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-800 shadow-xs">
+                        <Workflow className="h-3.5 w-3.5" />
+                      </div>
+                      <div className="min-w-0 flex-1 pt-0.5 text-[14px] leading-relaxed text-zinc-800">
                         <ReactMarkdown
                           remarkPlugins={[remarkGfm]}
                           components={{
                             h1: ({ children }) => (
-                              <h1 className="mb-3 mt-4 text-xl font-bold text-white first:mt-0">
+                              <h1 className="mb-2.5 mt-4 text-lg font-semibold text-zinc-900 first:mt-0">
                                 {children}
                               </h1>
                             ),
                             h2: ({ children }) => (
-                              <h2 className="mb-2.5 mt-4 text-lg font-semibold text-white first:mt-0">
+                              <h2 className="mb-2 mt-4 text-base font-semibold text-zinc-900 first:mt-0">
                                 {children}
                               </h2>
                             ),
                             h3: ({ children }) => (
-                              <h3 className="mb-2 mt-3 text-base font-semibold text-white first:mt-0">
+                              <h3 className="mb-1.5 mt-3 text-sm font-semibold text-zinc-900 first:mt-0">
                                 {children}
                               </h3>
                             ),
                             p: ({ children }) => (
-                              <p className="mb-3 last:mb-0">{children}</p>
+                              <p className="mb-2.5 last:mb-0">{children}</p>
                             ),
                             ul: ({ children }) => (
-                              <ul className="mb-3 list-disc space-y-1 pl-5 last:mb-0">
+                              <ul className="mb-2.5 list-disc space-y-1 pl-5 last:mb-0">
                                 {children}
                               </ul>
                             ),
                             ol: ({ children }) => (
-                              <ol className="mb-3 list-decimal space-y-1 pl-5 last:mb-0">
+                              <ol className="mb-2.5 list-decimal space-y-1 pl-5 last:mb-0">
                                 {children}
                               </ol>
                             ),
                             li: ({ children }) => (
-                              <li className="text-slate-200">{children}</li>
+                              <li className="text-zinc-800">{children}</li>
                             ),
                             strong: ({ children }) => (
-                              <strong className="font-semibold text-white">
+                              <strong className="font-semibold text-zinc-900">
                                 {children}
                               </strong>
                             ),
-                            hr: () => <hr className="my-4 border-white/10" />,
+                            hr: () => (
+                              <hr className="my-4 border-zinc-200" />
+                            ),
                             blockquote: ({ children }) => (
-                              <blockquote className="my-3 border-l-2 border-indigo-400/60 pl-3 text-slate-300">
+                              <blockquote className="my-3 border-l-2 border-zinc-300 pl-3 text-zinc-600">
                                 {children}
                               </blockquote>
                             ),
                             code: ({ className, children }) =>
                               className ? (
-                                <code className="block overflow-x-auto rounded-xl bg-[#111216] p-3 text-xs text-slate-200">
+                                <code className="block overflow-x-auto rounded-xl bg-zinc-900 p-3 text-xs text-zinc-100">
                                   {children}
                                 </code>
                               ) : (
-                                <code className="rounded bg-white/10 px-1.5 py-0.5 text-xs text-indigo-200">
+                                <code className="rounded bg-zinc-100 px-1.5 py-0.5 text-[12px] text-zinc-800">
                                   {children}
                                 </code>
                               ),
                             pre: ({ children }) => (
-                              <pre className="my-3 overflow-x-auto rounded-xl border border-white/10 bg-[#111216]">
+                              <pre className="my-3 overflow-x-auto rounded-xl border border-zinc-200 bg-zinc-900">
                                 {children}
                               </pre>
                             ),
                             table: ({ children }) => (
-                              <div className="my-3 overflow-x-auto rounded-xl border border-white/10">
+                              <div className="my-3 overflow-x-auto rounded-xl border border-zinc-200">
                                 <table className="w-full border-collapse text-left text-xs">
                                   {children}
                                 </table>
                               </div>
                             ),
                             thead: ({ children }) => (
-                              <thead className="bg-white/[0.06] text-white">
+                              <thead className="bg-zinc-100 text-zinc-900">
                                 {children}
                               </thead>
                             ),
                             th: ({ children }) => (
-                              <th className="border-b border-white/10 px-3 py-2 font-semibold">
+                              <th className="border-b border-zinc-200 px-3 py-2 font-semibold">
                                 {children}
                               </th>
                             ),
                             td: ({ children }) => (
-                              <td className="border-b border-white/10 px-3 py-2 text-slate-300">
+                              <td className="border-b border-zinc-100 px-3 py-2 text-zinc-700">
                                 {children}
                               </td>
                             ),
@@ -549,7 +893,7 @@ const Home = () => {
                                 href={href}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="text-indigo-300 underline hover:text-indigo-200"
+                                className="font-medium text-zinc-900 underline decoration-zinc-400 underline-offset-2 hover:decoration-zinc-900"
                               >
                                 {children}
                               </a>
@@ -560,23 +904,25 @@ const Home = () => {
                         </ReactMarkdown>
                       </div>
                     </div>
-                  ),
-                )}
+                  );
+                })}
+
+                {/* Approval Confirmation Card */}
                 {pendingApproval && (
-                  <section className="rounded-2xl border border-amber-400/30 bg-amber-400/5 p-4">
-                    <p className="text-sm font-medium text-amber-200">
+                  <section className="animate-fade-in-up rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm sm:ml-10">
+                    <p className="text-sm font-medium text-zinc-900">
                       {pendingApproval.message}
                     </p>
-                    <div className="mt-3 space-y-3">
+                    <div className="mt-3 space-y-2.5">
                       {pendingApproval.actions?.map((action) => (
                         <div
                           key={action.id || action.name}
-                          className="rounded-xl bg-black/20 p-3"
+                          className="rounded-xl border border-zinc-100 bg-zinc-50 p-3"
                         >
-                          <p className="text-sm font-medium text-white">
+                          <p className="text-xs font-semibold uppercase tracking-wide text-zinc-700">
                             {action.name.replaceAll("_", " ")}
                           </p>
-                          <pre className="mt-2 overflow-x-auto whitespace-pre-wrap text-xs text-slate-300">
+                          <pre className="mt-1.5 overflow-x-auto whitespace-pre-wrap text-xs text-zinc-600">
                             {JSON.stringify(action.args ?? {}, null, 2)}
                           </pre>
                         </div>
@@ -587,7 +933,7 @@ const Home = () => {
                         type="button"
                         onClick={() => handleApprovalDecision(false)}
                         disabled={isSending}
-                        className="rounded-xl border border-white/15 px-3 py-2 text-xs font-medium text-slate-200 transition hover:bg-white/10 disabled:opacity-50"
+                        className="rounded-lg border border-zinc-200 bg-white px-3.5 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-50"
                       >
                         Reject
                       </button>
@@ -595,207 +941,235 @@ const Home = () => {
                         type="button"
                         onClick={() => handleApprovalDecision(true)}
                         disabled={isSending}
-                        className="rounded-xl bg-amber-300 px-3 py-2 text-xs font-semibold text-black transition hover:bg-amber-200 disabled:opacity-50"
+                        className="rounded-lg bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-zinc-800 disabled:opacity-50"
                       >
-                        Approve and continue
+                        Approve &amp; Execute
                       </button>
                     </div>
                   </section>
                 )}
-                {isSending && (
-                  <div className="flex items-start gap-3">
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white text-black shadow-sm">
-                      <Workflow className="h-4 w-4" />
+
+                {/* Typing / Automating Indicator */}
+                {(isSending || isUploadingImage) && (
+                  <div className="animate-fade-in-up flex items-center gap-3">
+                    <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-800 shadow-xs">
+                      <Workflow className="h-3.5 w-3.5" />
                     </div>
-                    <p className="pt-1 text-sm text-slate-400">Thinking...</p>
+                    <div className="inline-flex items-center gap-2 text-sm text-zinc-500">
+                      <span>
+                        {isUploadingImage ? "Uploading file" : "Automating"}
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <span className="automating-dot h-1.5 w-1.5 rounded-full bg-zinc-500" />
+                        <span className="automating-dot h-1.5 w-1.5 rounded-full bg-zinc-500" />
+                        <span className="automating-dot h-1.5 w-1.5 rounded-full bg-zinc-500" />
+                      </span>
+                    </div>
                   </div>
                 )}
+
                 <div ref={messagesEndRef} />
               </div>
             )}
+          </div>
 
-            {/* Chat Input Box */}
+          {/* Sticky Bottom Composer */}
+          <div className="sticky bottom-0 w-full bg-gradient-to-t from-[#FAFAFA] via-[#FAFAFA]/95 to-transparent pb-5 pt-3">
+            {/* Integration Status Guard */}
+            {missingProviders.length > 0 && (
+              <div className="mb-2.5 flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs text-amber-900">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                  <span>
+                    <strong>{selectedAgent?.name}</strong> requires{" "}
+                    <strong>
+                      {missingProviders
+                        .map((p) => (p === "google" ? "Google" : "Meta"))
+                        .join(" & ")}
+                    </strong>{" "}
+                    to be connected.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigate("/integrations")}
+                  className="shrink-0 rounded-lg bg-amber-900 px-2.5 py-1 text-[11px] font-medium text-white transition hover:bg-amber-800"
+                >
+                  Connect
+                </button>
+              </div>
+            )}
+
             <form
-              onSubmit={handleSendMessage}
-              className="mx-auto mt-4 w-full max-w-2xl rounded-2xl border border-white/10 bg-[#1a1b20]/95 p-3.5 shadow-2xl backdrop-blur-md"
+              onSubmit={handleSubmit}
+              className="rounded-2xl border border-zinc-200 bg-white px-3 py-2.5 shadow-[0_2px_12px_rgba(0,0,0,0.05)] transition focus-within:border-zinc-400 focus-within:shadow-[0_4px_20px_rgba(0,0,0,0.08)]"
             >
               {attachedImage && (
-                <div className="mb-2.5 inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.05] px-2.5 py-1.5 text-xs text-slate-300">
+                <div className="mb-2 inline-flex items-center gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-xs text-zinc-700">
+                  <img
+                    src={attachedImage.url}
+                    alt={attachedImage.name}
+                    className="h-5 w-5 rounded object-cover"
+                  />
                   <span className="max-w-[200px] truncate">
                     {attachedImage.name}
                   </span>
                   <button
                     type="button"
                     onClick={() => setAttachedImage(null)}
-                    aria-label="Remove attached image"
-                    className="text-slate-400 hover:text-white"
+                    aria-label="Remove attached file"
+                    className="text-zinc-400 hover:text-zinc-800"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
                 </div>
               )}
 
-              <textarea
-                rows={2}
-                value={prompt}
-                onChange={(event) => setPrompt(event.target.value)}
-                onKeyDown={handleKeyDown}
-                placeholder={
-                  pendingApproval
-                    ? "Approve or reject the pending action to continue..."
-                    : "Ask me anything..."
-                }
-                disabled={Boolean(pendingApproval)}
-                className="w-full resize-none bg-transparent px-1 text-sm text-white placeholder:text-slate-500 focus:outline-none disabled:opacity-50"
-              />
+              <div className="flex items-end gap-2">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleImageChange}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={Boolean(pendingApproval)}
+                  aria-label="Attach image"
+                  title="Attach image"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-40"
+                >
+                  <Paperclip className="h-4 w-4" />
+                </button>
 
-              <div className="mt-2 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/*"
-                    onChange={handleImageChange}
-                    className="hidden"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={Boolean(pendingApproval)}
-                    aria-label="Upload image"
-                    className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-white/10 hover:text-white disabled:opacity-50"
-                  >
-                    <ImagePlus className="h-4 w-4" />
-                  </button>
-
-                  {/* Agent Selector Dropdown */}
-                  <div className="relative" ref={agentMenuRef}>
-                    <button
-                      type="button"
-                      onClick={() => setIsAgentMenuOpen((prev) => !prev)}
-                      disabled={Boolean(pendingApproval)}
-                      className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-[#23252d] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-white/10"
-                    >
-                      <Bot className="h-3.5 w-3.5 text-slate-300" />
-                      <span>
-                        {selectedAgent?.name || "Agent Not Selected"}
-                      </span>
-                      <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
-                    </button>
-
-                    {isAgentMenuOpen && (
-                      <div className="absolute bottom-full left-0 z-40 mb-2 w-56 overflow-hidden rounded-2xl border border-white/10 bg-[#1c1e24]/95 p-1.5 shadow-2xl backdrop-blur-md">
-                        {agentList.length > 0 ? (
-                          <div className="max-h-48 space-y-0.5 overflow-y-auto">
-                            {agentList.map((agent) => {
-                              const isSelected =
-                                selectedAgent?._id === agent._id;
-                              return (
-                                <button
-                                  key={agent._id}
-                                  type="button"
-                                  onClick={() => {
-                                    dispatch(setSelectedAgent(agent));
-                                    setIsAgentMenuOpen(false);
-                                  }}
-                                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium transition ${
-                                    isSelected
-                                      ? "bg-white/15 text-white"
-                                      : "text-slate-200 hover:bg-white/10"
-                                  }`}
-                                >
-                                  <Bot className="h-3.5 w-3.5 shrink-0 text-indigo-300" />
-                                  <span className="truncate">{agent.name}</span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        ) : (
-                          <p className="px-3 py-2 text-xs text-slate-500">
-                            No agents created yet
-                          </p>
-                        )}
-
-                        <div className="my-1.5 h-px bg-white/10" />
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsAgentMenuOpen(false);
-                            setActiveTab("create");
-                          }}
-                          className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-slate-300 transition hover:bg-white/10 hover:text-white"
-                        >
-                          <Plus className="h-3.5 w-3.5" />
-                          <span>Create New Agent</span>
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </div>
+                <textarea
+                  ref={textareaRef}
+                  rows={1}
+                  value={prompt}
+                  onChange={(event) => setPrompt(event.target.value)}
+                  onKeyDown={handleKeyDown}
+                  placeholder={
+                    pendingApproval
+                      ? "Approve or reject the pending action to continue..."
+                      : "Tell me what to automate..."
+                  }
+                  disabled={Boolean(pendingApproval)}
+                  className="max-h-40 flex-1 resize-none bg-transparent py-2 text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none disabled:opacity-50"
+                />
 
                 <button
                   type="submit"
                   disabled={
                     (!prompt.trim() && !attachedImage) ||
                     isSending ||
+                    isUploadingImage ||
                     Boolean(pendingApproval)
                   }
-                  aria-label="Send message"
-                  className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-black transition hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-40"
+                  aria-label="Send instruction"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-zinc-900 text-white transition hover:bg-zinc-800 disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-400"
                 >
                   <ArrowUp className="h-4 w-4" />
                 </button>
               </div>
-            </form>
-          </div>
-        )}
 
-        {activeTab === "create" && (
-          <CreateAgent
-            embedded
-            onCancel={() => setActiveTab("home")}
-            onSuccess={() => navigate("/agents")}
-          />
-        )}
-
-        {activeTab === "integrations" && (
-          <section className="mx-auto w-full max-w-4xl space-y-6 py-6">
-            <div>
-              <h1 className="text-2xl font-semibold tracking-tight text-white">
-                Integration
-              </h1>
-              <p className="mt-1 text-sm text-slate-400">
-                Connect external apps and services to power your automations.
-              </p>
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-2">
-              {INTEGRATIONS.map((integration) => (
-                <div
-                  key={integration.name}
-                  className="flex items-center justify-between gap-4 rounded-2xl border border-white/10 bg-white/[0.04] p-5"
-                >
-                  <div>
-                    <h2 className="text-sm font-semibold text-white">
-                      {integration.name}
-                    </h2>
-                    <p className="mt-1 text-xs text-slate-400">
-                      {integration.description}
-                    </p>
-                  </div>
+              {/* Subtle Agent Selector Pill */}
+              <div className="mt-1.5 flex items-center justify-between border-t border-zinc-100 pt-2">
+                <div className="relative" ref={agentMenuRef}>
                   <button
                     type="button"
-                    className="shrink-0 rounded-xl border border-white/15 px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-white hover:text-black"
+                    onClick={() => setIsAgentMenuOpen((prev) => !prev)}
+                    disabled={Boolean(pendingApproval)}
+                    className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-800 disabled:opacity-50"
                   >
-                    {integration.status}
+                    <Bot className="h-3.5 w-3.5" />
+                    <span>{selectedAgent?.name || "Default Agent"}</span>
+                    <ChevronDown className="h-3 w-3 text-zinc-400" />
                   </button>
+
+                  {isAgentMenuOpen && (
+                    <div className="animate-fade-in-up absolute bottom-full left-0 z-40 mb-2 w-56 overflow-hidden rounded-2xl border border-zinc-200 bg-white p-1.5 shadow-xl shadow-zinc-900/5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          dispatch(setSelectedAgent(""));
+                          setIsAgentMenuOpen(false);
+                        }}
+                        className={`mb-0.5 flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium transition ${
+                          !selectedAgent?._id
+                            ? "bg-zinc-100 text-zinc-900"
+                            : "text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900"
+                        }`}
+                      >
+                        <Workflow className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+                        <span>Default Agent</span>
+                      </button>
+
+                      {agentList.length > 0 ? (
+                        <div className="max-h-48 space-y-0.5 overflow-y-auto">
+                          {agentList.map((agent) => {
+                            const isSelected =
+                              selectedAgent?._id === agent._id;
+                            return (
+                              <button
+                                key={agent._id}
+                                type="button"
+                                onClick={() => {
+                                  dispatch(setSelectedAgent(agent));
+                                  setIsAgentMenuOpen(false);
+                                }}
+                                className={`flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium transition ${
+                                  isSelected
+                                    ? "bg-zinc-100 text-zinc-900"
+                                    : "text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900"
+                                }`}
+                              >
+                                <Bot className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+                                <span className="truncate">{agent.name}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <p className="px-3 py-2 text-xs text-zinc-400">
+                          No agents created yet
+                        </p>
+                      )}
+
+                      <div className="my-1 h-px bg-zinc-100" />
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsAgentMenuOpen(false);
+                          setActiveView("create");
+                        }}
+                        className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-zinc-600 transition hover:bg-zinc-50 hover:text-zinc-900"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>Create New Agent</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
-              ))}
-            </div>
-          </section>
-        )}
-      </main>
+
+                <span className="text-[11px] text-zinc-400">
+                  Enter to send · Shift+Enter for new line
+                </span>
+              </div>
+            </form>
+          </div>
+        </main>
+      )}
+
+      {/* Right-Side Activity Drawer */}
+      <ActivityDrawer
+        isOpen={isActivityOpen}
+        onClose={() => setIsActivityOpen(false)}
+        activities={activities}
+        onClear={handleClearActivity}
+      />
     </div>
   );
 };

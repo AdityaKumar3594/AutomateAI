@@ -3,7 +3,7 @@ import test from "node:test";
 import {
   limitMessageContent,
   MAX_CHAR,
-} from "./messageContent.js";
+} from "../utils/messageContent.js";
 
 test("leaves short and exactly-limit strings unchanged", () => {
   const shortMessage = "a".repeat(100);

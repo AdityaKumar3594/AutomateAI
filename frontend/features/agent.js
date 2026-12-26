@@ -26,6 +26,17 @@ export const getAgentById = async (id) => {
         return data;
     } catch (error) {
         console.log("Error fetching agent:", error);
+        throw error;
+    }
+};
+
+export const updateAgent = async (id, payload) => {
+    try {
+        const { data } = await api.put(`/api/agent/${id}`, payload);
+        return data;
+    } catch (error) {
+        console.log("Error updating agent:", error);
+        throw error;
     }
 };
 

@@ -56,6 +56,7 @@ const App = () => {
           <Route path="/" element={<Home />} />
           <Route path="/agents" element={<Agents />} />
           <Route path="/create-agent" element={<CreateAgent />} />
+          <Route path="/edit-agent/:id" element={<CreateAgent />} />
           <Route path="/integrations" element={<Integrations />} />
         </Route>
         <Route

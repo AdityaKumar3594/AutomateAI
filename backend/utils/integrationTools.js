@@ -5,6 +5,27 @@ import { decrypt, encrypt } from "../config/encrypt-decrypt.js";
 import { createGoogleOAuthClient } from "../config/googleOAuth.js";
 import { getMetaGraphBaseUrl } from "../config/metaOAuth.js";
 import { Integration } from "../models/integration.model.js";
+import { evaluateExpression } from "./calculator.js";
+
+export const createCalculatorTool = () =>
+  new DynamicStructuredTool({
+    name: "calculator",
+    description:
+      "Safely evaluate arithmetic expressions (supports +, -, *, /, %, ^, parentheses, pi, e, and functions sqrt, abs, round, floor, ceil, min, max, pow).",
+    schema: z.object({
+      expression: z
+        .string()
+        .describe("The mathematical expression to evaluate, e.g. '(12 + 8) * 3.5'"),
+    }),
+    func: async ({ expression }) => {
+      try {
+        const result = evaluateExpression(expression);
+        return JSON.stringify({ expression, result });
+      } catch (error) {
+        return `Error evaluating expression: ${error.message}`;
+      }
+    },
+  });
 
 const getGoogleAuthClient = async (userId) => {
   if (!userId) {
@@ -84,6 +105,17 @@ const getMetaConnection = async (userId) => {
 
   if (!igAccountId) {
     throw new Error("Instagram Business Account ID not found for connection.");
+  }
+
+  if (
+    connection.tokens?.expiresAt &&
+    new Date(connection.tokens.expiresAt).getTime() <= Date.now()
+  ) {
+    connection.status = "expired";
+    await connection.save();
+    throw new Error(
+      "Your Instagram access token has expired. Please reconnect Instagram in Integrations.",
+    );
   }
 
   connection.lastUsedAt = new Date();
@@ -328,6 +360,9 @@ export const createIntegrationTools = (userId) => [
           await getMetaConnection(userId);
         const baseUrl = getMetaGraphBaseUrl();
 
+        console.info(
+          `[Instagram Publish] Creating media container for account=${igAccountId} user=${userId}`,
+        );
         const containerParams = new URLSearchParams({
           image_url: imageUrl,
           caption,
@@ -342,11 +377,15 @@ export const createIntegrationTools = (userId) => [
 
         if (!containerRes.ok || containerData?.error || !containerData?.id) {
           throw new Error(
-            containerData?.error?.message ||
+            containerData?.error?.error_user_msg ||
+              containerData?.error?.message ||
               "Failed to create Instagram media container.",
           );
         }
 
+        console.info(
+          `[Instagram Publish] Publishing container id=${containerData.id} for account=${igAccountId}`,
+        );
         const publishParams = new URLSearchParams({
           creation_id: containerData.id,
           access_token: accessToken,
@@ -360,14 +399,39 @@ export const createIntegrationTools = (userId) => [
 
         if (!publishRes.ok || publishData?.error || !publishData?.id) {
           throw new Error(
-            publishData?.error?.message ||
+            publishData?.error?.error_user_msg ||
+              publishData?.error?.message ||
               "Failed to publish Instagram media.",
           );
         }
 
+        let permalink = "";
+        try {
+          const mediaParams = new URLSearchParams({
+            fields: "id,permalink",
+            access_token: accessToken,
+          });
+          const mediaRes = await fetch(
+            `${baseUrl}/${publishData.id}?${mediaParams.toString()}`,
+          );
+          const mediaData = await mediaRes.json();
+          if (mediaRes.ok && mediaData?.permalink) {
+            permalink = mediaData.permalink;
+          }
+        } catch (permalinkErr) {
+          console.warn(
+            `[Instagram Publish] Permalink lookup failed for media=${publishData.id}: ${permalinkErr.message}`,
+          );
+        }
+
+        console.info(
+          `[Instagram Publish] Published mediaId=${publishData.id} permalink=${permalink || "unavailable"}`,
+        );
+
         return JSON.stringify({
           success: true,
           mediaId: publishData.id,
+          ...(permalink ? { permalink } : {}),
           username,
           caption,
         });

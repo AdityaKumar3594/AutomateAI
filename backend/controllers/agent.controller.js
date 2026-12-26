@@ -34,24 +34,79 @@ export const getAllAgents = async (req, res) => {
 };
 export const getAgentById = async (req, res) => {
     try {
-        const userId = req.user?._id; // Assuming you have user authentication middleware that sets req.user
-        const agentId = req.params.id; // Assuming the agent ID is passed as a URL parameter
-        const agent = await Agent.findById(agentId);
+        const userId = req.user?._id;
+        const agentId = req.params.id;
+        const agent = await Agent.findOne({ _id: agentId, userId });
+        if (!agent) {
+            return res.status(404).json({ message: "Agent not found" });
+        }
         return res.status(200).json(agent);
     } catch (error) {
         return res.status(400).json({ message: `get agent by id error: ${error}` });
     }
-};  
-export const deleteAgent = async (req, res) => {
+};
+export const updateAgent = async (req, res) => {
     try {
-        const agentId = req.params.id; // Assuming the agent ID is passed as a URL parameter
-        const agent = await Agent.findById(agentId);
+        const userId = req.user?._id;
+        const agentId = req.params.id;
+        const { name, knowledgeBase, instructions, tools } = req.body;
+
+        const agent = await Agent.findOne({ _id: agentId, userId });
         if (!agent) {
             return res.status(404).json({ message: "Agent not found" });
         }
-        await Agent.findByIdAndDelete(agentId);
+
+        if (typeof name === "string") {
+            const trimmedName = name.trim();
+            if (!trimmedName) {
+                return res.status(400).json({ message: "Agent name cannot be empty" });
+            }
+            const escapedName = trimmedName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            const duplicate = await Agent.findOne({
+                userId,
+                _id: { $ne: agentId },
+                name: { $regex: new RegExp(`^${escapedName}$`, "i") },
+            });
+            if (duplicate) {
+                return res.status(409).json({ message: "Agent with this name already exists" });
+            }
+            agent.name = trimmedName;
+        }
+
+        if (typeof knowledgeBase === "string") {
+            if (!knowledgeBase.trim()) {
+                return res.status(400).json({ message: "Knowledge base cannot be empty" });
+            }
+            agent.knowledgeBase = knowledgeBase.trim();
+        }
+
+        if (typeof instructions === "string") {
+            if (!instructions.trim()) {
+                return res.status(400).json({ message: "Instructions cannot be empty" });
+            }
+            agent.instructions = instructions.trim();
+        }
+
+        if (Array.isArray(tools)) {
+            agent.tools = tools;
+        }
+
+        await agent.save();
+        return res.status(200).json(agent);
+    } catch (error) {
+        return res.status(400).json({ message: `update agent error: ${error}` });
+    }
+};
+export const deleteAgent = async (req, res) => {
+    try {
+        const userId = req.user?._id;
+        const agentId = req.params.id;
+        const agent = await Agent.findOneAndDelete({ _id: agentId, userId });
+        if (!agent) {
+            return res.status(404).json({ message: "Agent not found" });
+        }
         return res.status(200).json({ message: "Agent deleted successfully" });
     } catch (error) {
         return res.status(400).json({ message: `delete agent error: ${error}` });
     }
-};  
+};

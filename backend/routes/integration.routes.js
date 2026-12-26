@@ -19,5 +19,6 @@ integrationRouter.get("/google/callback", googleCallback);
 
 integrationRouter.get("/meta/connect", protect, connectMeta);
 integrationRouter.get("/meta/callback", metaCallback);
+integrationRouter.get("/instagram/callback", metaCallback);
 
 export default integrationRouter;

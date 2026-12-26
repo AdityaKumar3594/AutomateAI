@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Bot,
+  Pencil,
   Plus,
   Search,
   Trash2,
@@ -183,15 +184,25 @@ const Agents = () => {
                         <Bot className="h-6 w-6" />
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(agent._id)}
-                        disabled={deletingId === agent._id}
-                        aria-label={`Delete ${agent.name || "agent"}`}
-                        className="rounded-lg p-1.5 text-slate-500 transition hover:bg-red-500/10 hover:text-red-400 disabled:opacity-50"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/edit-agent/${agent._id}`)}
+                          aria-label={`Edit ${agent.name || "agent"}`}
+                          className="rounded-lg p-1.5 text-slate-500 transition hover:bg-white/10 hover:text-white"
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(agent._id)}
+                          disabled={deletingId === agent._id}
+                          aria-label={`Delete ${agent.name || "agent"}`}
+                          className="rounded-lg p-1.5 text-slate-500 transition hover:bg-red-500/10 hover:text-red-400 disabled:opacity-50"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
                     </div>
 
                     <h3 className="mt-5 text-lg font-semibold text-white">
@@ -200,6 +211,23 @@ const Agents = () => {
                     <p className="mt-1.5 line-clamp-2 text-sm text-slate-400">
                       {agent.instructions || agent.knowledgeBase}
                     </p>
+                    {Array.isArray(agent.tools) && agent.tools.length > 0 && (
+                      <div className="mt-3 flex flex-wrap gap-1.5">
+                        {agent.tools.slice(0, 4).map((tool) => (
+                          <span
+                            key={tool}
+                            className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] font-medium text-slate-300"
+                          >
+                            {tool}
+                          </span>
+                        ))}
+                        {agent.tools.length > 4 && (
+                          <span className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] font-medium text-slate-400">
+                            +{agent.tools.length - 4}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <div>

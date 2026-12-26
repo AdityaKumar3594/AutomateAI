@@ -9,7 +9,7 @@ import {
 import {
   buildAgentMemoryKey,
   buildUserScopedThreadId,
-} from "./conversationMemory.js";
+} from "../utils/conversationMemory.js";
 
 const getMemoryKey = (userId, threadId, agentId) =>
   buildAgentMemoryKey(buildUserScopedThreadId(userId, threadId), agentId);

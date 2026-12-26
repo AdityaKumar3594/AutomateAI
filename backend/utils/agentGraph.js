@@ -13,8 +13,9 @@ import { ToolNode } from "@langchain/langgraph/prebuilt";
 import dotenv from "dotenv";
 import { z } from "zod";
 import { getMcpTools } from "../mcp/langgraph-mcp.js";
-import { createIntegrationTools } from "./integrationTools.js";
+import { createCalculatorTool, createIntegrationTools } from "./integrationTools.js";
 import { limitMessageContent, limitMessagesContent } from "./messageContent.js";
+import { filterToolsForAgent } from "./toolSelection.js";
 
 dotenv.config();
 
@@ -51,7 +52,8 @@ export const createAgentGraph = async (agent, userId) => {
       throw new Error("The web_search MCP tool is not available");
    }
 
-   const finalTools = [
+   const availableTools = [
+      createCalculatorTool(),
       new DynamicStructuredTool({
          name: "web_search",
          description:
@@ -65,7 +67,9 @@ export const createAgentGraph = async (agent, userId) => {
       ...createIntegrationTools(userId),
    ];
 
-   const llmWithTools = llm.bindTools(finalTools);
+   const finalTools = filterToolsForAgent(availableTools, agent.tools);
+
+   const llmWithTools = finalTools.length > 0 ? llm.bindTools(finalTools) : llm;
 
 
 
