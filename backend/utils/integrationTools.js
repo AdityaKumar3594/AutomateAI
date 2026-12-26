@@ -6,6 +6,7 @@ import { createGoogleOAuthClient } from "../config/googleOAuth.js";
 import { getMetaGraphBaseUrl } from "../config/metaOAuth.js";
 import { Integration } from "../models/integration.model.js";
 import { evaluateExpression } from "./calculator.js";
+import { recordServerActivity } from "./activityLogger.js";
 
 export const createCalculatorTool = () =>
   new DynamicStructuredTool({
@@ -131,7 +132,7 @@ const getMetaConnection = async (userId) => {
 const getHeader = (headers = [], name) =>
   headers.find((h) => h.name?.toLowerCase() === name.toLowerCase())?.value || "";
 
-export const createIntegrationTools = (userId) => [
+export const createIntegrationTools = (userId, context = {}) => [
   new DynamicStructuredTool({
     name: "read_emails",
     description:
@@ -222,6 +223,22 @@ export const createIntegrationTools = (userId) => [
         const res = await gmail.users.messages.send({
           userId: "me",
           requestBody: { raw: encodedMessage },
+        });
+
+        await recordServerActivity({
+          userId,
+          type: "email_sent",
+          title: "Email Sent",
+          description: subject ? `${subject} (to ${to})` : `To ${to}`,
+          app: "gmail",
+          status: "success",
+          metadata: {
+            messageId: res.data.id,
+            to,
+            subject,
+          },
+          agentId: context.agentId || null,
+          threadId: context.threadId || null,
         });
 
         return JSON.stringify({
@@ -329,6 +346,23 @@ export const createIntegrationTools = (userId) => [
           },
         });
 
+        await recordServerActivity({
+          userId,
+          type: "calendar_event",
+          title: "Event Created",
+          description: res.data.summary || summary,
+          app: "google_calendar",
+          status: "success",
+          metadata: {
+            eventId: res.data.id,
+            htmlLink: res.data.htmlLink,
+            start: startTime,
+            end: resolvedEnd,
+          },
+          agentId: context.agentId || null,
+          threadId: context.threadId || null,
+        });
+
         return JSON.stringify({
           success: true,
           eventId: res.data.id,
@@ -427,6 +461,22 @@ export const createIntegrationTools = (userId) => [
         console.info(
           `[Instagram Publish] Published mediaId=${publishData.id} permalink=${permalink || "unavailable"}`,
         );
+
+        await recordServerActivity({
+          userId,
+          type: "instagram_post",
+          title: "Instagram Post Published",
+          description: caption ? caption.slice(0, 140) : username ? `Posted to @${username}` : "Published image",
+          app: "instagram",
+          status: "success",
+          metadata: {
+            mediaId: publishData.id,
+            ...(permalink ? { permalink } : {}),
+            ...(username ? { username } : {}),
+          },
+          agentId: context.agentId || null,
+          threadId: context.threadId || null,
+        });
 
         return JSON.stringify({
           success: true,

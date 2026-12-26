@@ -43,23 +43,15 @@ const Login = () => {
   };
 
   return (
-    <main className="relative isolate flex min-h-screen w-full items-center justify-center overflow-hidden bg-[radial-gradient(ellipse_80%_60%_at_50%_20%,#2b2f3a_0%,#191b21_55%,#121317_100%)] px-4 py-12 text-white">
-
-      {/* Background overlay */}
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_40%,rgba(0,0,0,0.35)_100%)]" />
-
-      {/* Background glow */}
-      <div className="pointer-events-none absolute left-1/2 top-1/2 h-[420px] w-[420px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-slate-500/10 blur-[120px]" />
-
-      <div className="relative z-10 flex w-full max-w-[520px] flex-col items-center gap-5">
-
+    <main className="flex min-h-screen w-full items-center justify-center bg-zinc-950 px-4 py-12 text-zinc-50">
+      <div className="flex w-full max-w-[460px] flex-col items-center gap-6">
         {/* Logo */}
         <div className="flex flex-col items-center gap-3">
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white text-black">
-            <Workflow className="h-7 w-7" />
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-black shadow-sm">
+            <Workflow className="h-6 w-6" />
           </div>
 
-          <h1 className="text-sm font-medium text-white">
+          <h1 className="text-sm font-medium tracking-tight text-zinc-50">
             Automate AI
           </h1>
         </div>
@@ -72,7 +64,6 @@ const Login = () => {
             feedback={feedback}
           />
         </div>
-
       </div>
     </main>
   );

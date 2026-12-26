@@ -150,20 +150,18 @@ const Integrations = () => {
   };
 
   return (
-    <div className="relative isolate min-h-screen w-full overflow-x-hidden bg-[radial-gradient(ellipse_80%_60%_at_50%_0%,#2b2f3a_0%,#191b21_55%,#121317_100%)] text-white">
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_40%,rgba(0,0,0,0.35)_100%)]" />
-
+    <div className="min-h-screen w-full overflow-x-hidden bg-zinc-950 text-zinc-50">
       {/* Top Bar */}
-      <header className="relative z-10 flex w-full items-center justify-between px-6 py-5 sm:px-10">
+      <header className="flex w-full items-center justify-between border-b border-zinc-800/80 px-6 py-4 sm:px-10">
         <button
           type="button"
           onClick={() => navigate("/")}
-          className="flex items-center gap-3 text-left transition hover:opacity-90"
+          className="flex items-center gap-2.5 text-left transition hover:opacity-85"
         >
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white text-black shadow-sm">
-            <Workflow className="h-5 w-5" />
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-white text-black shadow-sm">
+            <Workflow className="h-4 w-4" />
           </div>
-          <span className="text-sm font-medium tracking-tight text-white">
+          <span className="text-sm font-semibold tracking-tight text-zinc-50">
             Automate AI
           </span>
         </button>
@@ -171,7 +169,7 @@ const Integrations = () => {
         <button
           type="button"
           onClick={() => navigate("/")}
-          className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2 text-xs font-medium text-slate-300 transition hover:bg-white/10 hover:text-white"
+          className="inline-flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-300 transition hover:bg-zinc-800 hover:text-zinc-50"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           <span>Back to chat</span>
@@ -179,16 +177,16 @@ const Integrations = () => {
       </header>
 
       {/* Main Content */}
-      <main className="relative z-10 mx-auto w-full max-w-4xl px-6 pb-16 pt-6 sm:px-10">
+      <main className="mx-auto w-full max-w-4xl px-6 pb-16 pt-8 sm:px-10">
         <div>
-          <div className="inline-flex items-center gap-2 text-xs font-medium uppercase tracking-widest text-indigo-300/80">
+          <div className="inline-flex items-center gap-2 text-xs font-medium uppercase tracking-widest text-zinc-400">
             <Plug className="h-3.5 w-3.5" />
             <span>Connected Apps</span>
           </div>
-          <h1 className="mt-2 text-3xl font-bold tracking-tight text-white sm:text-4xl">
+          <h1 className="mt-2 text-3xl font-bold tracking-tight text-zinc-50 sm:text-4xl">
             Integrations
           </h1>
-          <p className="mt-1.5 text-sm text-slate-400">
+          <p className="mt-1.5 text-sm text-zinc-400">
             Connect Google and Meta accounts so your AI agents can automate
             emails, calendar events, and Instagram publishing.
           </p>
@@ -220,11 +218,11 @@ const Integrations = () => {
             return (
               <div
                 key={provider.id}
-                className="flex flex-col justify-between rounded-2xl border border-white/10 bg-[#14151a]/90 p-6"
+                className="flex flex-col justify-between rounded-2xl border border-zinc-800 bg-zinc-900 p-6"
               >
                 <div>
                   <div className="flex items-start justify-between gap-3">
-                    <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-slate-950 shadow-sm">
+                    <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-black shadow-sm">
                       <Icon className="h-6 w-6" />
                     </div>
 
@@ -234,16 +232,16 @@ const Integrations = () => {
                         <span>Connected</span>
                       </span>
                     ) : (
-                      <span className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-xs text-slate-400">
+                      <span className="rounded-full border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-xs text-zinc-400">
                         Not connected
                       </span>
                     )}
                   </div>
 
-                  <h2 className="mt-5 text-lg font-semibold text-white">
+                  <h2 className="mt-5 text-lg font-semibold text-zinc-50">
                     {provider.name}
                   </h2>
-                  <p className="mt-1.5 text-sm text-slate-400">
+                  <p className="mt-1.5 text-sm text-zinc-400">
                     {provider.description}
                   </p>
 
@@ -251,7 +249,7 @@ const Integrations = () => {
                     {provider.services.map((service) => (
                       <span
                         key={service}
-                        className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-xs text-slate-300"
+                        className="rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-xs text-zinc-300"
                       >
                         {service}
                       </span>
@@ -259,9 +257,9 @@ const Integrations = () => {
                   </div>
 
                   {isConnected && (
-                    <p className="mt-4 truncate text-xs text-slate-400">
+                    <p className="mt-4 truncate text-xs text-zinc-400">
                       Account:{" "}
-                      <span className="text-slate-200">
+                      <span className="text-zinc-200">
                         {connection.account?.email ||
                           (connection.account?.username
                             ? `@${connection.account.username}`
@@ -272,7 +270,7 @@ const Integrations = () => {
                   )}
                 </div>
 
-                <div className="mt-6 border-t border-white/10 pt-4">
+                <div className="mt-6 border-t border-zinc-800 pt-4">
                   {isConnected ? (
                     <button
                       type="button"
@@ -290,7 +288,7 @@ const Integrations = () => {
                       type="button"
                       disabled={isBusy || isLoading}
                       onClick={() => handleConnect(provider.id)}
-                      className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-slate-200 disabled:opacity-50"
+                      className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-black transition hover:bg-zinc-200 disabled:opacity-50"
                     >
                       <Plug className="h-4 w-4" />
                       <span>

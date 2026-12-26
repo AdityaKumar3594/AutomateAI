@@ -15,7 +15,7 @@ import { z } from "zod";
 import { getMcpTools } from "../mcp/langgraph-mcp.js";
 import { createCalculatorTool, createIntegrationTools } from "./integrationTools.js";
 import { limitMessageContent, limitMessagesContent } from "./messageContent.js";
-import { filterToolsForAgent } from "./toolSelection.js";
+import { filterToolsForAgent, getCanonicalToolNames } from "./toolSelection.js";
 
 dotenv.config();
 
@@ -41,33 +41,45 @@ const findTool = (tools, names) =>
 
 export const createAgentGraph = async (agent, userId) => {
 
-   const mcpTools = await getMcpTools();
+   const configuredToolNames = getCanonicalToolNames(agent.tools);
+   const needsWebSearch = configuredToolNames.includes("web_search");
 
-   const webSearchMCPTool = findTool(mcpTools, [
-      "web_search",
-      "automate_web_search",
-   ]);
+   let webSearchMCPTool = null;
+   if (needsWebSearch) {
+      const mcpTools = await getMcpTools();
+      webSearchMCPTool = findTool(mcpTools, [
+         "web_search",
+         "automate_web_search",
+      ]);
 
-   if (!webSearchMCPTool) {
-      throw new Error("The web_search MCP tool is not available");
+      if (!webSearchMCPTool) {
+         throw new Error("The web_search MCP tool is not available");
+      }
    }
 
    const availableTools = [
       createCalculatorTool(),
-      new DynamicStructuredTool({
-         name: "web_search",
-         description:
-            "Search the web for current information, news, tutorials, documentation, and factual questions.",
-         schema: z.object({
-            query: z.string().describe("The search query"),
-         }),
-         func: async ({ query }) =>
-            limitMessageContent(await webSearchMCPTool.invoke({ query })),
-      }),
-      ...createIntegrationTools(userId),
+      ...(webSearchMCPTool
+         ? [
+              new DynamicStructuredTool({
+                 name: "web_search",
+                 description:
+                    "Search the web for current information, news, tutorials, documentation, and factual questions.",
+                 schema: z.object({
+                    query: z.string().describe("The search query"),
+                 }),
+                 func: async ({ query }) =>
+                    limitMessageContent(await webSearchMCPTool.invoke({ query })),
+              }),
+           ]
+         : []),
+      ...createIntegrationTools(userId, { agentId: agent?._id || null }),
    ];
 
    const finalTools = filterToolsForAgent(availableTools, agent.tools);
+   console.info(
+      `[AgentTools] agentId=${agent?._id || "unknown"} tools=[${finalTools.map((t) => t.name).join(", ")}]`,
+   );
 
    const llmWithTools = finalTools.length > 0 ? llm.bindTools(finalTools) : llm;
 
@@ -87,7 +99,7 @@ export const createAgentGraph = async (agent, userId) => {
 ${agent.name ? `You are ${agent.name}.` : "You are Automate AI, a helpful personal AI assistant."}
 ${agent.instructions || ""}
 ${agent.knowledgeBase ? `\nKNOWLEDGE BASE\n${agent.knowledgeBase}` : ""}
-${agent.tools?.length ? `\nAgent-configured tools: ${agent.tools.join(", ")}` : ""}
+${finalTools.length > 0 ? `\nEnabled tools for this agent (STRICT — only these tools exist): ${finalTools.map((t) => t.name).join(", ")}` : "\nEnabled tools for this agent: NONE. Do not attempt to call any tools or claim to have performed external actions."}
 
 ==================================================
 IDENTITY AND ROLE

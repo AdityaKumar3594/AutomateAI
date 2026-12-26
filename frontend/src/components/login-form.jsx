@@ -22,16 +22,16 @@ export function LoginForm({
 }) {
   return (
     <div className={cn("flex flex-col", className)} {...props}>
-      <Card className="w-full gap-7 rounded-[22px] border border-white/[0.09] bg-[#202124] px-2 py-8 text-white shadow-none sm:py-11">
+      <Card className="w-full gap-7 rounded-2xl border border-zinc-800 bg-zinc-900 px-2 py-8 text-zinc-50 shadow-none sm:py-10">
 
         {/* Header */}
         <CardHeader className="gap-3 px-5 text-center">
 
-          <CardTitle className="text-2xl font-semibold tracking-tight text-white sm:text-[23px]">
+          <CardTitle className="text-2xl font-semibold tracking-tight text-zinc-50 sm:text-[23px]">
             Welcome to Automate AI
           </CardTitle>
 
-          <CardDescription className="text-sm text-[#a1a1aa] sm:text-[14px]">
+          <CardDescription className="text-sm text-zinc-400 sm:text-[14px]">
             Sign in to build and manage your AI agents.
           </CardDescription>
 
@@ -63,7 +63,7 @@ export function LoginForm({
                 variant="outline"
                 disabled={isLoading}
                 onClick={onGoogleSignIn}
-                className="h-11 w-full rounded-xl border border-white/10 bg-[#292a2d] text-sm font-medium text-white shadow-none transition-all hover:border-white/20 hover:bg-[#323338]"
+                className="h-11 w-full rounded-xl border-0 bg-white text-sm font-medium text-black shadow-none transition hover:bg-zinc-200 disabled:opacity-50"
               >
                 {isLoading ? (
                   <LoaderCircle className="size-4 animate-spin" />

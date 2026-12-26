@@ -1,10 +1,18 @@
 import Agent from "../models/agent.model.js";
+import { getCanonicalToolNames } from "../utils/toolSelection.js";
 
 export const createAgent = async (req, res) => {
     try {
         const { name, knowledgeBase, instructions, tools } = req.body;
-        if (!name || !knowledgeBase || !instructions || !tools) {
+        if (!name || !knowledgeBase || !instructions || !Array.isArray(tools)) {
             return res.status(400).json({ message: "All fields are required" });
+        }
+
+        const canonicalTools = getCanonicalToolNames(tools);
+        if (canonicalTools.length === 0) {
+            return res.status(400).json({
+                message: "Select at least one valid tool for this agent.",
+            });
         }
 
         const userId = req.user?._id;
@@ -17,7 +25,13 @@ export const createAgent = async (req, res) => {
         if (existingAgent) {
             return res.status(409).json({ message: "Agent with this name already exists" });
         }
-        const agent = await Agent.create({ userId, name: trimmedName, knowledgeBase, instructions, tools });
+        const agent = await Agent.create({
+            userId,
+            name: trimmedName,
+            knowledgeBase: knowledgeBase.trim(),
+            instructions: instructions.trim(),
+            tools: canonicalTools,
+        });
         return res.status(201).json(agent);
     } catch (error) {
         return res.status(400).json({ message: `create agent error: ${error}` });
@@ -87,8 +101,17 @@ export const updateAgent = async (req, res) => {
             agent.instructions = instructions.trim();
         }
 
-        if (Array.isArray(tools)) {
-            agent.tools = tools;
+        if (tools !== undefined) {
+            if (!Array.isArray(tools)) {
+                return res.status(400).json({ message: "Tools must be an array" });
+            }
+            const canonicalTools = getCanonicalToolNames(tools);
+            if (canonicalTools.length === 0) {
+                return res.status(400).json({
+                    message: "Select at least one valid tool for this agent.",
+                });
+            }
+            agent.tools = canonicalTools;
         }
 
         await agent.save();

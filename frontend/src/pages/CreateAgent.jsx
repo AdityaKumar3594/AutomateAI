@@ -46,6 +46,51 @@ export const AVAILABLE_TOOLS = [
   },
 ];
 
+const TOOL_ALIASES = {
+  calculator: "calculator",
+  math: "calculator",
+  "web search": "web_search",
+  web_search: "web_search",
+  search: "web_search",
+  "read emails": "read_emails",
+  "read email": "read_emails",
+  email: "read_emails",
+  emails: "read_emails",
+  gmail: "read_emails",
+  "send emails": "send_email",
+  "send email": "send_email",
+  "read calendar": "get_events_schedule",
+  calendar: "get_events_schedule",
+  "calendar events": "get_events_schedule",
+  "get events schedule": "get_events_schedule",
+  "create calendar event": "create_calendar_event",
+  "create calendar events": "create_calendar_event",
+  "publish instagram image": "publish_instagram_image",
+  "instagram publish": "publish_instagram_image",
+  instagram: "publish_instagram_image",
+};
+
+const normalizeToCanonicalTools = (tools = []) => {
+  if (!Array.isArray(tools)) return [];
+  const validIds = new Set(AVAILABLE_TOOLS.map((t) => t.id));
+  const seen = new Set();
+  const result = [];
+  for (const raw of tools) {
+    if (typeof raw !== "string") continue;
+    const cleaned = raw
+      .trim()
+      .toLowerCase()
+      .replace(/[_-]+/g, " ")
+      .replace(/\s+/g, " ");
+    const canonical = TOOL_ALIASES[cleaned] || cleaned.replace(/\s+/g, "_");
+    if (validIds.has(canonical) && !seen.has(canonical)) {
+      seen.add(canonical);
+      result.push(canonical);
+    }
+  }
+  return result;
+};
+
 const CreateAgent = ({ onCancel, onSuccess, embedded = false, initialAgent = null } = {}) => {
   const navigate = useNavigate();
   const { id: routeAgentId } = useParams();
@@ -55,7 +100,9 @@ const CreateAgent = ({ onCancel, onSuccess, embedded = false, initialAgent = nul
   const [name, setName] = useState(initialAgent?.name || "");
   const [instructions, setInstructions] = useState(initialAgent?.instructions || "");
   const [knowledgeBase, setKnowledgeBase] = useState(initialAgent?.knowledgeBase || "");
-  const [selectedTools, setSelectedTools] = useState(initialAgent?.tools || []);
+  const [selectedTools, setSelectedTools] = useState(() =>
+    normalizeToCanonicalTools(initialAgent?.tools || []),
+  );
   const [isLoadingAgent, setIsLoadingAgent] = useState(Boolean(routeAgentId && !initialAgent));
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -73,7 +120,7 @@ const CreateAgent = ({ onCancel, onSuccess, embedded = false, initialAgent = nul
         setName(agent.name || "");
         setInstructions(agent.instructions || "");
         setKnowledgeBase(agent.knowledgeBase || "");
-        setSelectedTools(Array.isArray(agent.tools) ? agent.tools : []);
+        setSelectedTools(normalizeToCanonicalTools(agent.tools));
       })
       .catch((err) => {
         if (!active) return;
@@ -90,11 +137,11 @@ const CreateAgent = ({ onCancel, onSuccess, embedded = false, initialAgent = nul
     };
   }, [routeAgentId, initialAgent]);
 
-  const toggleTool = (toolName) => {
+  const toggleTool = (toolId) => {
     setSelectedTools((prev) =>
-      prev.includes(toolName)
-        ? prev.filter((item) => item !== toolName)
-        : [...prev, toolName],
+      prev.includes(toolId)
+        ? prev.filter((item) => item !== toolId)
+        : [...prev, toolId],
     );
   };
 
@@ -108,6 +155,11 @@ const CreateAgent = ({ onCancel, onSuccess, embedded = false, initialAgent = nul
 
     if (!trimmedName || !trimmedInstructions || !trimmedKnowledgeBase) {
       setError("Please fill in Agent Name, Instructions, and Knowledge Base.");
+      return;
+    }
+
+    if (selectedTools.length === 0) {
+      setError("Select at least one tool for this agent.");
       return;
     }
 
@@ -146,13 +198,13 @@ const CreateAgent = ({ onCancel, onSuccess, embedded = false, initialAgent = nul
   const content = (
     <div className="mx-auto w-full max-w-2xl">
       <header>
-        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-slate-950 shadow-lg">
+        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-black shadow-lg">
           <Bot className="h-6 w-6" />
         </div>
-        <h1 className="mt-5 text-3xl font-semibold tracking-tight text-white">
+        <h1 className="mt-5 text-3xl font-semibold tracking-tight text-zinc-50">
           {isEditMode ? "Edit agent" : "Create an agent"}
         </h1>
-        <p className="mt-1.5 text-sm text-slate-400">
+        <p className="mt-1.5 text-sm text-zinc-400">
           {isEditMode
             ? "Update your agent's instructions, knowledge base, and allowed tools."
             : "Configure your AI agent and define what it can do."}
@@ -161,7 +213,7 @@ const CreateAgent = ({ onCancel, onSuccess, embedded = false, initialAgent = nul
 
       <form
         onSubmit={handleSubmit}
-        className="mt-8 rounded-2xl border border-white/10 bg-[#14151a] p-6 shadow-2xl sm:p-8"
+        className="mt-8 rounded-2xl border border-zinc-800 bg-zinc-900 p-6 shadow-sm sm:p-8"
       >
         {isLoadingAgent ? (
           <p className="py-10 text-center text-sm text-slate-400">
@@ -229,13 +281,13 @@ const CreateAgent = ({ onCancel, onSuccess, embedded = false, initialAgent = nul
 
               <div className="mt-3 divide-y divide-white/10 overflow-hidden rounded-xl border border-white/10 bg-[#181920]/70">
                 {AVAILABLE_TOOLS.map((tool) => {
-                  const isSelected = selectedTools.includes(tool.name);
+                  const isSelected = selectedTools.includes(tool.id);
                   return (
                     <button
                       key={tool.id}
                       type="button"
                       aria-pressed={isSelected}
-                      onClick={() => toggleTool(tool.name)}
+                      onClick={() => toggleTool(tool.id)}
                       className={`flex w-full items-center justify-between px-4 py-3.5 text-left transition-colors ${
                         isSelected
                           ? "bg-white/[0.06]"
@@ -308,7 +360,7 @@ const CreateAgent = ({ onCancel, onSuccess, embedded = false, initialAgent = nul
   }
 
   return (
-    <main className="min-h-screen w-full bg-[#0d0e12] px-4 py-10 text-slate-100 sm:px-6 lg:px-8">
+    <main className="min-h-screen w-full bg-zinc-950 px-4 py-10 text-zinc-50 sm:px-6 lg:px-8">
       {content}
     </main>
   );

@@ -18,6 +18,7 @@ import ReactMarkdown from "react-markdown";
 import { useNavigate } from "react-router-dom";
 import remarkGfm from "remark-gfm";
 import { getAllAgents } from "../../features/agent.js";
+import { getActivities } from "../../features/activity.js";
 import {
   getChatHistory,
   streamChat,
@@ -101,16 +102,16 @@ const describeApprovedAction = (action) => {
   switch (action?.name) {
     case "create_calendar_event":
       return {
-        type: "calendar",
+        type: "calendar_event",
         title: "Event Created",
         detail: args.summary || "Calendar event",
         app: "Google Calendar",
         time: formatActivityTime(),
-        status: "Active",
+        status: "Done",
       };
     case "send_email":
       return {
-        type: "email",
+        type: "email_sent",
         title: "Email Sent",
         detail: args.subject || args.to || "Outgoing email",
         app: "Gmail",
@@ -119,7 +120,7 @@ const describeApprovedAction = (action) => {
       };
     case "publish_instagram_image":
       return {
-        type: "instagram",
+        type: "instagram_post",
         title: "Image Published",
         detail: args.caption ? args.caption.slice(0, 60) : "Instagram post",
         app: "Instagram",
@@ -149,6 +150,7 @@ const Home = () => {
   const [isActivityOpen, setIsActivityOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isAgentMenuOpen, setIsAgentMenuOpen] = useState(false);
+  const [activityCount, setActivityCount] = useState(0);
 
   const [prompt, setPrompt] = useState("");
   const [attachedImage, setAttachedImage] = useState(null);
@@ -158,7 +160,7 @@ const Home = () => {
   const [pendingApproval, setPendingApproval] = useState(null);
   const [threadId, setThreadId] = useState(null);
   const [integrations, setIntegrations] = useState([]);
-  const [activities, setActivities] = useState([]);
+  const [agentLoadError, setAgentLoadError] = useState("");
 
   const profileMenuRef = useRef(null);
   const agentMenuRef = useRef(null);
@@ -167,56 +169,50 @@ const Home = () => {
   const messagesEndRef = useRef(null);
 
   const userKey = userData?._id || userData?.email || "anonymous";
-  const activityStorageKey = `automateai:activity:${userKey}`;
 
-  // Load saved activity list
+  // Remove legacy localStorage activity key (MongoDB is now the source of truth)
   useEffect(() => {
     try {
-      const raw = localStorage.getItem(activityStorageKey);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) setActivities(parsed);
-      }
+      localStorage.removeItem(`automateai:activity:${userKey}`);
     } catch {
       // ignore storage errors
     }
-  }, [activityStorageKey]);
+  }, [userKey]);
 
-  const recordActivity = (item) => {
-    const entry = {
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      ...item,
+  // Fetch initial count for the subtle indicator dot in top bar
+  useEffect(() => {
+    let active = true;
+    getActivities(10)
+      .then((list) => {
+        if (active && Array.isArray(list)) setActivityCount(list.length);
+      })
+      .catch(() => {
+        // non-blocking
+      });
+    return () => {
+      active = false;
     };
-    setActivities((prev) => {
-      const next = [entry, ...prev].slice(0, 50);
-      try {
-        localStorage.setItem(activityStorageKey, JSON.stringify(next));
-      } catch {
-        // ignore storage errors
-      }
-      return next;
-    });
-    return entry;
-  };
-
-  const handleClearActivity = () => {
-    setActivities([]);
-    try {
-      localStorage.removeItem(activityStorageKey);
-    } catch {
-      // ignore storage errors
-    }
-  };
+  }, [userKey]);
 
   useEffect(() => {
     if (agents !== null) return;
 
     let active = true;
-    getAllAgents().then((data) => {
-      if (active && Array.isArray(data)) {
-        dispatch(setAgents(data));
-      }
-    });
+    setAgentLoadError("");
+    getAllAgents()
+      .then((data) => {
+        if (!active) return;
+        if (Array.isArray(data)) {
+          dispatch(setAgents(data));
+        } else {
+          setAgentLoadError("Failed to load agents. Please refresh.");
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setAgentLoadError("Failed to load agents. Please refresh.");
+        }
+      });
 
     return () => {
       active = false;
@@ -260,7 +256,7 @@ const Home = () => {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  // Keep a persistent session thread per user & selected agent (no sidebar needed)
+  // Keep a persistent session thread per user & selected agent (no sidebar)
   useEffect(() => {
     let active = true;
     setPendingApproval(null);
@@ -473,20 +469,21 @@ const Home = () => {
                 : m,
             ),
           );
-          const actionEntry = recordActivity({
-            type: "upload",
-            title: "File Uploaded",
-            detail: currentImage.name,
-            app: "Cloudinary",
-            time: formatActivityTime(),
-            status: "Done",
-          });
+          // Server-side uploadChatImage already logs to MongoDB Activity
+          setActivityCount((c) => c + 1);
           setMessages((prev) => [
             ...prev,
             {
               id: Date.now() + 0.5,
               role: "action",
-              action: actionEntry,
+              action: {
+                type: "image_upload",
+                title: "Image Uploaded",
+                detail: currentImage.name,
+                app: "Cloudinary",
+                time: formatActivityTime(),
+                status: "Done",
+              },
             },
           ]);
         }
@@ -553,15 +550,15 @@ const Home = () => {
         approvalDecision: approved,
       });
 
+      // Server-side integration tools already persist Activity records to MongoDB.
+      // Only render optimistic inline ActionCards here to avoid duplicate logs.
       if (approved && Array.isArray(approvalSnapshot.actions)) {
-        const cards = approvalSnapshot.actions.map((act) => {
-          const entry = recordActivity(describeApprovedAction(act));
-          return {
-            id: `${Date.now()}-${act.id || act.name}`,
-            role: "action",
-            action: entry,
-          };
-        });
+        setActivityCount((c) => c + approvalSnapshot.actions.length);
+        const cards = approvalSnapshot.actions.map((act) => ({
+          id: `${Date.now()}-${act.id || act.name}`,
+          role: "action",
+          action: describeApprovedAction(act),
+        }));
         setMessages((prev) => [...prev, ...cards]);
       }
     } catch (error) {
@@ -596,18 +593,18 @@ const Home = () => {
   const agentList = Array.isArray(agents) ? agents : [];
 
   return (
-    <div className="flex min-h-screen w-full flex-col bg-[#FAFAFA] text-zinc-900">
+    <div className="flex min-h-screen w-full flex-col bg-zinc-950 text-zinc-50">
       {/* Minimal Sticky Top Bar */}
-      <header className="sticky top-0 z-30 flex h-14 w-full items-center justify-between border-b border-zinc-200/80 bg-[#FAFAFA]/80 px-4 backdrop-blur-md sm:px-6">
+      <header className="sticky top-0 z-30 flex h-14 w-full items-center justify-between border-b border-zinc-800/80 bg-zinc-950/80 px-4 backdrop-blur-md sm:px-6">
         <button
           type="button"
           onClick={() => setActiveView("home")}
-          className="flex items-center gap-2.5 text-left transition hover:opacity-80"
+          className="flex items-center gap-2.5 text-left transition hover:opacity-85"
         >
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-zinc-900 text-white shadow-xs">
+          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-white text-black shadow-xs">
             <Workflow className="h-4 w-4" />
           </div>
-          <span className="text-[15px] font-semibold tracking-tight text-zinc-900">
+          <span className="text-[15px] font-semibold tracking-tight text-zinc-50">
             Automate AI
           </span>
         </button>
@@ -622,11 +619,11 @@ const Home = () => {
             }}
             aria-label="Open recent activity"
             title="Recent Activity"
-            className="relative flex h-9 w-9 items-center justify-center rounded-full text-zinc-600 transition hover:bg-zinc-200/70 hover:text-zinc-900"
+            className="relative flex h-9 w-9 items-center justify-center rounded-full text-zinc-400 transition hover:bg-zinc-800 hover:text-zinc-50"
           >
             <Clock className="h-[18px] w-[18px]" />
-            {activities.length > 0 && (
-              <span className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-emerald-500 ring-2 ring-[#FAFAFA]" />
+            {activityCount > 0 && (
+              <span className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-emerald-400 ring-2 ring-zinc-950" />
             )}
           </button>
 
@@ -636,7 +633,7 @@ const Home = () => {
               type="button"
               onClick={() => setIsProfileOpen((prev) => !prev)}
               aria-label="Open profile and settings menu"
-              className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full border border-zinc-200 bg-zinc-900 text-xs font-semibold text-white transition hover:opacity-90"
+              className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full border border-zinc-700 bg-zinc-800 text-xs font-semibold text-zinc-50 transition hover:border-zinc-500"
             >
               {userData?.profilePicture ? (
                 <img
@@ -650,13 +647,13 @@ const Home = () => {
             </button>
 
             {isProfileOpen && (
-              <div className="animate-fade-in-up absolute right-0 mt-2 w-60 overflow-hidden rounded-2xl border border-zinc-200 bg-white p-1.5 shadow-xl shadow-zinc-900/5">
-                <div className="border-b border-zinc-100 px-3 py-2.5">
-                  <p className="truncate text-sm font-medium text-zinc-900">
+              <div className="animate-fade-in-up absolute right-0 mt-2 w-60 overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900 p-1.5 shadow-2xl shadow-black/50">
+                <div className="border-b border-zinc-800 px-3 py-2.5">
+                  <p className="truncate text-sm font-medium text-zinc-50">
                     {userData?.name || "User"}
                   </p>
                   {userData?.email && (
-                    <p className="truncate text-xs text-zinc-500">
+                    <p className="truncate text-xs text-zinc-400">
                       {userData.email}
                     </p>
                   )}
@@ -669,9 +666,9 @@ const Home = () => {
                       setIsProfileOpen(false);
                       navigate("/agents");
                     }}
-                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-zinc-700 transition hover:bg-zinc-100 hover:text-zinc-900"
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-zinc-300 transition hover:bg-zinc-800 hover:text-zinc-50"
                   >
-                    <Bot className="h-4 w-4 text-zinc-500" />
+                    <Bot className="h-4 w-4 text-zinc-400" />
                     <span>My Agents</span>
                   </button>
                   <button
@@ -680,9 +677,9 @@ const Home = () => {
                       setIsProfileOpen(false);
                       setActiveView("create");
                     }}
-                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-zinc-700 transition hover:bg-zinc-100 hover:text-zinc-900"
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-zinc-300 transition hover:bg-zinc-800 hover:text-zinc-50"
                   >
-                    <Plus className="h-4 w-4 text-zinc-500" />
+                    <Plus className="h-4 w-4 text-zinc-400" />
                     <span>Create Agent</span>
                   </button>
                   <button
@@ -691,26 +688,26 @@ const Home = () => {
                       setIsProfileOpen(false);
                       navigate("/integrations");
                     }}
-                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-zinc-700 transition hover:bg-zinc-100 hover:text-zinc-900"
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-zinc-300 transition hover:bg-zinc-800 hover:text-zinc-50"
                   >
-                    <SlidersHorizontal className="h-4 w-4 text-zinc-500" />
+                    <SlidersHorizontal className="h-4 w-4 text-zinc-400" />
                     <span>Integrations</span>
                   </button>
                   <button
                     type="button"
                     onClick={handleResetSession}
-                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-zinc-700 transition hover:bg-zinc-100 hover:text-zinc-900"
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-zinc-300 transition hover:bg-zinc-800 hover:text-zinc-50"
                   >
-                    <RotateCcw className="h-4 w-4 text-zinc-500" />
+                    <RotateCcw className="h-4 w-4 text-zinc-400" />
                     <span>Clear view</span>
                   </button>
                 </div>
 
-                <div className="border-t border-zinc-100 pt-1">
+                <div className="border-t border-zinc-800 pt-1">
                   <button
                     type="button"
                     onClick={handleLogout}
-                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-red-600 transition hover:bg-red-50"
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-red-400 transition hover:bg-red-500/10 hover:text-red-300"
                   >
                     <LogOut className="h-4 w-4" />
                     <span>Sign out</span>
@@ -725,13 +722,11 @@ const Home = () => {
       {/* Main Content Area — Full width, centered max-w-[800px] */}
       {activeView === "create" ? (
         <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-8 sm:px-6">
-          <div className="rounded-2xl border border-zinc-200 bg-[#0d0e12] p-6 text-white shadow-sm sm:p-8">
-            <CreateAgent
-              embedded
-              onCancel={() => setActiveView("home")}
-              onSuccess={() => navigate("/agents")}
-            />
-          </div>
+          <CreateAgent
+            embedded
+            onCancel={() => setActiveView("home")}
+            onSuccess={() => navigate("/agents")}
+          />
         </main>
       ) : (
         <main className="mx-auto flex w-full max-w-[800px] flex-1 flex-col px-4 sm:px-6">
@@ -739,13 +734,13 @@ const Home = () => {
           <div className="flex flex-1 flex-col">
             {messages.length === 0 ? (
               <div className="flex flex-1 flex-col items-center justify-center py-12 text-center">
-                <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-zinc-900 text-white shadow-sm">
+                <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-white text-black shadow-sm">
                   <Workflow className="h-5 w-5" />
                 </div>
-                <h1 className="mt-5 text-2xl font-semibold tracking-tight text-zinc-900 sm:text-3xl">
+                <h1 className="mt-5 text-2xl font-semibold tracking-tight text-zinc-50 sm:text-3xl">
                   What should I automate today?
                 </h1>
-                <p className="mt-2 text-sm text-zinc-500">
+                <p className="mt-2 text-sm text-zinc-400">
                   Give me an instruction and I&apos;ll get it done.
                 </p>
 
@@ -756,7 +751,7 @@ const Home = () => {
                       type="button"
                       onClick={() => sendPrompt(chip.prompt)}
                       disabled={isSending || Boolean(pendingApproval)}
-                      className="flex items-center gap-2.5 rounded-xl border border-zinc-200 bg-white px-4 py-3 text-left text-[13px] font-medium text-zinc-700 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition hover:border-zinc-300 hover:bg-zinc-50 hover:text-zinc-900 disabled:opacity-50"
+                      className="flex items-center gap-2.5 rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-3 text-left text-[13px] font-medium text-zinc-300 transition hover:border-zinc-700 hover:bg-zinc-800 hover:text-zinc-50 disabled:opacity-50"
                     >
                       <span className="text-base leading-none">{chip.emoji}</span>
                       <span className="leading-snug">{chip.label}</span>
@@ -781,7 +776,7 @@ const Home = () => {
                         key={msg.id}
                         className="animate-fade-in-up flex justify-end"
                       >
-                        <div className="max-w-[85%] rounded-2xl rounded-br-md bg-zinc-900 px-4 py-2.5 text-sm leading-relaxed text-white shadow-xs sm:max-w-lg">
+                        <div className="max-w-[85%] rounded-2xl rounded-br-md border border-zinc-700/70 bg-zinc-800 px-4 py-2.5 text-sm leading-relaxed text-zinc-50 shadow-xs sm:max-w-lg">
                           {msg.image && (
                             <img
                               src={msg.image.url}
@@ -800,25 +795,25 @@ const Home = () => {
                       key={msg.id}
                       className="animate-fade-in-up flex items-start gap-3"
                     >
-                      <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-800 shadow-xs">
+                      <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-100">
                         <Workflow className="h-3.5 w-3.5" />
                       </div>
-                      <div className="min-w-0 flex-1 pt-0.5 text-[14px] leading-relaxed text-zinc-800">
+                      <div className="min-w-0 flex-1 pt-0.5 text-[14px] leading-relaxed text-zinc-200">
                         <ReactMarkdown
                           remarkPlugins={[remarkGfm]}
                           components={{
                             h1: ({ children }) => (
-                              <h1 className="mb-2.5 mt-4 text-lg font-semibold text-zinc-900 first:mt-0">
+                              <h1 className="mb-2.5 mt-4 text-lg font-semibold text-zinc-50 first:mt-0">
                                 {children}
                               </h1>
                             ),
                             h2: ({ children }) => (
-                              <h2 className="mb-2 mt-4 text-base font-semibold text-zinc-900 first:mt-0">
+                              <h2 className="mb-2 mt-4 text-base font-semibold text-zinc-50 first:mt-0">
                                 {children}
                               </h2>
                             ),
                             h3: ({ children }) => (
-                              <h3 className="mb-1.5 mt-3 text-sm font-semibold text-zinc-900 first:mt-0">
+                              <h3 className="mb-1.5 mt-3 text-sm font-semibold text-zinc-50 first:mt-0">
                                 {children}
                               </h3>
                             ),
@@ -836,18 +831,18 @@ const Home = () => {
                               </ol>
                             ),
                             li: ({ children }) => (
-                              <li className="text-zinc-800">{children}</li>
+                              <li className="text-zinc-200">{children}</li>
                             ),
                             strong: ({ children }) => (
-                              <strong className="font-semibold text-zinc-900">
+                              <strong className="font-semibold text-zinc-50">
                                 {children}
                               </strong>
                             ),
                             hr: () => (
-                              <hr className="my-4 border-zinc-200" />
+                              <hr className="my-4 border-zinc-800" />
                             ),
                             blockquote: ({ children }) => (
-                              <blockquote className="my-3 border-l-2 border-zinc-300 pl-3 text-zinc-600">
+                              <blockquote className="my-3 border-l-2 border-zinc-700 pl-3 text-zinc-400">
                                 {children}
                               </blockquote>
                             ),
@@ -857,34 +852,34 @@ const Home = () => {
                                   {children}
                                 </code>
                               ) : (
-                                <code className="rounded bg-zinc-100 px-1.5 py-0.5 text-[12px] text-zinc-800">
+                                <code className="rounded bg-zinc-800 px-1.5 py-0.5 text-[12px] text-zinc-100">
                                   {children}
                                 </code>
                               ),
                             pre: ({ children }) => (
-                              <pre className="my-3 overflow-x-auto rounded-xl border border-zinc-200 bg-zinc-900">
+                              <pre className="my-3 overflow-x-auto rounded-xl border border-zinc-800 bg-zinc-900">
                                 {children}
                               </pre>
                             ),
                             table: ({ children }) => (
-                              <div className="my-3 overflow-x-auto rounded-xl border border-zinc-200">
+                              <div className="my-3 overflow-x-auto rounded-xl border border-zinc-800">
                                 <table className="w-full border-collapse text-left text-xs">
                                   {children}
                                 </table>
                               </div>
                             ),
                             thead: ({ children }) => (
-                              <thead className="bg-zinc-100 text-zinc-900">
+                              <thead className="bg-zinc-900 text-zinc-100">
                                 {children}
                               </thead>
                             ),
                             th: ({ children }) => (
-                              <th className="border-b border-zinc-200 px-3 py-2 font-semibold">
+                              <th className="border-b border-zinc-800 px-3 py-2 font-semibold">
                                 {children}
                               </th>
                             ),
                             td: ({ children }) => (
-                              <td className="border-b border-zinc-100 px-3 py-2 text-zinc-700">
+                              <td className="border-b border-zinc-800/70 px-3 py-2 text-zinc-300">
                                 {children}
                               </td>
                             ),
@@ -893,7 +888,7 @@ const Home = () => {
                                 href={href}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="font-medium text-zinc-900 underline decoration-zinc-400 underline-offset-2 hover:decoration-zinc-900"
+                                className="font-medium text-zinc-100 underline decoration-zinc-500 underline-offset-2 hover:decoration-zinc-100"
                               >
                                 {children}
                               </a>
@@ -909,20 +904,20 @@ const Home = () => {
 
                 {/* Approval Confirmation Card */}
                 {pendingApproval && (
-                  <section className="animate-fade-in-up rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm sm:ml-10">
-                    <p className="text-sm font-medium text-zinc-900">
+                  <section className="animate-fade-in-up rounded-2xl border border-zinc-800 bg-zinc-900 p-4 shadow-sm sm:ml-10">
+                    <p className="text-sm font-medium text-zinc-100">
                       {pendingApproval.message}
                     </p>
                     <div className="mt-3 space-y-2.5">
                       {pendingApproval.actions?.map((action) => (
                         <div
                           key={action.id || action.name}
-                          className="rounded-xl border border-zinc-100 bg-zinc-50 p-3"
+                          className="rounded-xl border border-zinc-800 bg-zinc-950 p-3"
                         >
-                          <p className="text-xs font-semibold uppercase tracking-wide text-zinc-700">
+                          <p className="text-xs font-semibold uppercase tracking-wide text-zinc-300">
                             {action.name.replaceAll("_", " ")}
                           </p>
-                          <pre className="mt-1.5 overflow-x-auto whitespace-pre-wrap text-xs text-zinc-600">
+                          <pre className="mt-1.5 overflow-x-auto whitespace-pre-wrap text-xs text-zinc-400">
                             {JSON.stringify(action.args ?? {}, null, 2)}
                           </pre>
                         </div>
@@ -933,7 +928,7 @@ const Home = () => {
                         type="button"
                         onClick={() => handleApprovalDecision(false)}
                         disabled={isSending}
-                        className="rounded-lg border border-zinc-200 bg-white px-3.5 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-50"
+                        className="rounded-lg border border-zinc-700 bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-zinc-800 disabled:opacity-50"
                       >
                         Reject
                       </button>
@@ -941,7 +936,7 @@ const Home = () => {
                         type="button"
                         onClick={() => handleApprovalDecision(true)}
                         disabled={isSending}
-                        className="rounded-lg bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-zinc-800 disabled:opacity-50"
+                        className="rounded-lg bg-white px-3.5 py-1.5 text-xs font-semibold text-black transition hover:bg-zinc-200 disabled:opacity-50"
                       >
                         Approve &amp; Execute
                       </button>
@@ -952,17 +947,17 @@ const Home = () => {
                 {/* Typing / Automating Indicator */}
                 {(isSending || isUploadingImage) && (
                   <div className="animate-fade-in-up flex items-center gap-3">
-                    <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-800 shadow-xs">
+                    <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-100">
                       <Workflow className="h-3.5 w-3.5" />
                     </div>
-                    <div className="inline-flex items-center gap-2 text-sm text-zinc-500">
+                    <div className="inline-flex items-center gap-2 text-sm text-zinc-400">
                       <span>
                         {isUploadingImage ? "Uploading file" : "Automating"}
                       </span>
                       <span className="inline-flex items-center gap-1">
-                        <span className="automating-dot h-1.5 w-1.5 rounded-full bg-zinc-500" />
-                        <span className="automating-dot h-1.5 w-1.5 rounded-full bg-zinc-500" />
-                        <span className="automating-dot h-1.5 w-1.5 rounded-full bg-zinc-500" />
+                        <span className="automating-dot h-1.5 w-1.5 rounded-full bg-zinc-400" />
+                        <span className="automating-dot h-1.5 w-1.5 rounded-full bg-zinc-400" />
+                        <span className="automating-dot h-1.5 w-1.5 rounded-full bg-zinc-400" />
                       </span>
                     </div>
                   </div>
@@ -974,12 +969,12 @@ const Home = () => {
           </div>
 
           {/* Sticky Bottom Composer */}
-          <div className="sticky bottom-0 w-full bg-gradient-to-t from-[#FAFAFA] via-[#FAFAFA]/95 to-transparent pb-5 pt-3">
+          <div className="sticky bottom-0 w-full bg-gradient-to-t from-zinc-950 via-zinc-950/95 to-transparent pb-5 pt-3">
             {/* Integration Status Guard */}
             {missingProviders.length > 0 && (
-              <div className="mb-2.5 flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs text-amber-900">
+              <div className="mb-2.5 flex items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-200">
                 <div className="flex items-center gap-2">
-                  <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
                   <span>
                     <strong>{selectedAgent?.name}</strong> requires{" "}
                     <strong>
@@ -993,7 +988,7 @@ const Home = () => {
                 <button
                   type="button"
                   onClick={() => navigate("/integrations")}
-                  className="shrink-0 rounded-lg bg-amber-900 px-2.5 py-1 text-[11px] font-medium text-white transition hover:bg-amber-800"
+                  className="shrink-0 rounded-lg bg-white px-2.5 py-1 text-[11px] font-semibold text-black transition hover:bg-zinc-200"
                 >
                   Connect
                 </button>
@@ -1002,10 +997,10 @@ const Home = () => {
 
             <form
               onSubmit={handleSubmit}
-              className="rounded-2xl border border-zinc-200 bg-white px-3 py-2.5 shadow-[0_2px_12px_rgba(0,0,0,0.05)] transition focus-within:border-zinc-400 focus-within:shadow-[0_4px_20px_rgba(0,0,0,0.08)]"
+              className="rounded-2xl border border-zinc-800 bg-zinc-900 px-3 py-2.5 shadow-lg shadow-black/30 transition focus-within:border-zinc-600"
             >
               {attachedImage && (
-                <div className="mb-2 inline-flex items-center gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-xs text-zinc-700">
+                <div className="mb-2 inline-flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-xs text-zinc-200">
                   <img
                     src={attachedImage.url}
                     alt={attachedImage.name}
@@ -1018,7 +1013,7 @@ const Home = () => {
                     type="button"
                     onClick={() => setAttachedImage(null)}
                     aria-label="Remove attached file"
-                    className="text-zinc-400 hover:text-zinc-800"
+                    className="text-zinc-400 hover:text-zinc-50"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -1039,7 +1034,7 @@ const Home = () => {
                   disabled={Boolean(pendingApproval)}
                   aria-label="Attach image"
                   title="Attach image"
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-40"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-zinc-400 transition hover:bg-zinc-800 hover:text-zinc-50 disabled:opacity-40"
                 >
                   <Paperclip className="h-4 w-4" />
                 </button>
@@ -1056,7 +1051,7 @@ const Home = () => {
                       : "Tell me what to automate..."
                   }
                   disabled={Boolean(pendingApproval)}
-                  className="max-h-40 flex-1 resize-none bg-transparent py-2 text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none disabled:opacity-50"
+                  className="max-h-40 flex-1 resize-none bg-transparent py-2 text-sm text-zinc-50 placeholder:text-zinc-500 focus:outline-none disabled:opacity-50"
                 />
 
                 <button
@@ -1068,93 +1063,134 @@ const Home = () => {
                     Boolean(pendingApproval)
                   }
                   aria-label="Send instruction"
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-zinc-900 text-white transition hover:bg-zinc-800 disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-400"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-black transition hover:bg-zinc-200 disabled:cursor-not-allowed disabled:bg-zinc-800 disabled:text-zinc-500"
                 >
                   <ArrowUp className="h-4 w-4" />
                 </button>
               </div>
 
               {/* Subtle Agent Selector Pill */}
-              <div className="mt-1.5 flex items-center justify-between border-t border-zinc-100 pt-2">
-                <div className="relative" ref={agentMenuRef}>
-                  <button
-                    type="button"
-                    onClick={() => setIsAgentMenuOpen((prev) => !prev)}
-                    disabled={Boolean(pendingApproval)}
-                    className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-800 disabled:opacity-50"
-                  >
-                    <Bot className="h-3.5 w-3.5" />
-                    <span>{selectedAgent?.name || "Default Agent"}</span>
-                    <ChevronDown className="h-3 w-3 text-zinc-400" />
-                  </button>
+              <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800 pt-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative" ref={agentMenuRef}>
+                    <button
+                      type="button"
+                      onClick={() => setIsAgentMenuOpen((prev) => !prev)}
+                      disabled={Boolean(pendingApproval)}
+                      className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-zinc-300 transition hover:bg-zinc-800 hover:text-zinc-50 disabled:opacity-50"
+                    >
+                      <Bot className="h-3.5 w-3.5 text-zinc-400" />
+                      <span>
+                        {selectedAgent?.name || "No Agent / Auto"}
+                      </span>
+                      <ChevronDown className="h-3 w-3 text-zinc-500" />
+                    </button>
 
-                  {isAgentMenuOpen && (
-                    <div className="animate-fade-in-up absolute bottom-full left-0 z-40 mb-2 w-56 overflow-hidden rounded-2xl border border-zinc-200 bg-white p-1.5 shadow-xl shadow-zinc-900/5">
+                    {isAgentMenuOpen && (
+                      <div className="animate-fade-in-up absolute bottom-full left-0 z-40 mb-2 w-60 overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900 p-1.5 shadow-2xl shadow-black/50">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            dispatch(setSelectedAgent(""));
+                            setIsAgentMenuOpen(false);
+                          }}
+                          className={`mb-0.5 flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium transition ${
+                            !selectedAgent?._id
+                              ? "bg-zinc-800 text-zinc-50"
+                              : "text-zinc-400 hover:bg-zinc-800/70 hover:text-zinc-100"
+                          }`}
+                        >
+                          <Workflow className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+                          <span>No Agent / Auto</span>
+                        </button>
+
+                        <div className="my-1 h-px bg-zinc-800" />
+
+                        {agentList.length > 0 ? (
+                          <div className="max-h-48 space-y-0.5 overflow-y-auto">
+                            {agentList.map((agent) => {
+                              const isSelected =
+                                selectedAgent?._id === agent._id;
+                              return (
+                                <button
+                                  key={agent._id}
+                                  type="button"
+                                  onClick={() => {
+                                    dispatch(setSelectedAgent(agent));
+                                    setIsAgentMenuOpen(false);
+                                  }}
+                                  className={`flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium transition ${
+                                    isSelected
+                                      ? "bg-zinc-800 text-zinc-50"
+                                      : "text-zinc-400 hover:bg-zinc-800/70 hover:text-zinc-100"
+                                  }`}
+                                >
+                                  <Bot className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+                                  <span className="truncate">{agent.name}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <p className="px-3 py-2 text-xs text-zinc-500">
+                            No agents created yet
+                          </p>
+                        )}
+
+                        <div className="my-1 h-px bg-zinc-800" />
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsAgentMenuOpen(false);
+                            setActiveView("create");
+                          }}
+                          className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-zinc-300 transition hover:bg-zinc-800 hover:text-zinc-50"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          <span>Create New Agent</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Selected agent tool badges */}
+                  {selectedAgent?._id &&
+                    (Array.isArray(selectedAgent.tools) &&
+                    selectedAgent.tools.length > 0 ? (
+                      <div className="flex flex-wrap items-center gap-1">
+                        {selectedAgent.tools.slice(0, 3).map((tool) => (
+                          <span
+                            key={tool}
+                            className="rounded-md border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 text-[10px] font-medium text-zinc-400"
+                          >
+                            {tool.replaceAll("_", " ")}
+                          </span>
+                        ))}
+                        {selectedAgent.tools.length > 3 && (
+                          <span className="rounded-md border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 text-[10px] font-medium text-zinc-500">
+                            +{selectedAgent.tools.length - 3}
+                          </span>
+                        )}
+                      </div>
+                    ) : (
                       <button
                         type="button"
-                        onClick={() => {
-                          dispatch(setSelectedAgent(""));
-                          setIsAgentMenuOpen(false);
-                        }}
-                        className={`mb-0.5 flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium transition ${
-                          !selectedAgent?._id
-                            ? "bg-zinc-100 text-zinc-900"
-                            : "text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900"
-                        }`}
+                        onClick={() => navigate(`/edit-agent/${selectedAgent._id}`)}
+                        className="rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-300 hover:bg-amber-500/20"
                       >
-                        <Workflow className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
-                        <span>Default Agent</span>
+                        No tools selected
                       </button>
+                    ))}
 
-                      {agentList.length > 0 ? (
-                        <div className="max-h-48 space-y-0.5 overflow-y-auto">
-                          {agentList.map((agent) => {
-                            const isSelected =
-                              selectedAgent?._id === agent._id;
-                            return (
-                              <button
-                                key={agent._id}
-                                type="button"
-                                onClick={() => {
-                                  dispatch(setSelectedAgent(agent));
-                                  setIsAgentMenuOpen(false);
-                                }}
-                                className={`flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium transition ${
-                                  isSelected
-                                    ? "bg-zinc-100 text-zinc-900"
-                                    : "text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900"
-                                }`}
-                              >
-                                <Bot className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
-                                <span className="truncate">{agent.name}</span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      ) : (
-                        <p className="px-3 py-2 text-xs text-zinc-400">
-                          No agents created yet
-                        </p>
-                      )}
-
-                      <div className="my-1 h-px bg-zinc-100" />
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsAgentMenuOpen(false);
-                          setActiveView("create");
-                        }}
-                        className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-zinc-600 transition hover:bg-zinc-50 hover:text-zinc-900"
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                        <span>Create New Agent</span>
-                      </button>
-                    </div>
+                  {agentLoadError && (
+                    <span className="text-[11px] text-red-400">
+                      {agentLoadError}
+                    </span>
                   )}
                 </div>
 
-                <span className="text-[11px] text-zinc-400">
+                <span className="text-[11px] text-zinc-500">
                   Enter to send · Shift+Enter for new line
                 </span>
               </div>
@@ -1163,12 +1199,11 @@ const Home = () => {
         </main>
       )}
 
-      {/* Right-Side Activity Drawer */}
+      {/* Right-Side Activity Drawer (MongoDB-backed) */}
       <ActivityDrawer
         isOpen={isActivityOpen}
         onClose={() => setIsActivityOpen(false)}
-        activities={activities}
-        onClear={handleClearActivity}
+        onCountChange={setActivityCount}
       />
     </div>
   );

@@ -2,6 +2,7 @@ import crypto from "crypto";
 import { HumanMessage } from "@langchain/core/messages";
 import { Command } from "@langchain/langgraph";
 import { uploadImageDataUrl } from "../config/cloudinary.js";
+import { recordServerActivity } from "../utils/activityLogger.js";
 import Agent from "../models/agent.model.js";
 import Conversation from "../models/conversation.model.js";
 import chatGraph from "../utils/chatGraph.js";
@@ -122,6 +123,22 @@ export const uploadChatImage = async (req, res) => {
     console.info(`[Cloudinary] Uploading image folder=${folder} mime=${resolvedMime} bytes=${buffer.length}`);
     const uploaded = await uploadImageDataUrl(dataUrl, { folder, publicId });
     console.info(`[Cloudinary] Upload succeeded publicId=${uploaded.publicId}`);
+
+    await recordServerActivity({
+      userId: req.user._id,
+      type: "image_upload",
+      title: "Image Uploaded",
+      description: String(fileName).slice(0, 140),
+      app: "cloudinary",
+      status: "success",
+      metadata: {
+        publicId: uploaded.publicId,
+        url: uploaded.url,
+        mimeType: resolvedMime,
+        width: uploaded.width,
+        height: uploaded.height,
+      },
+    });
 
     return res.status(201).json({
       success: true,
