@@ -625,10 +625,30 @@ export const getChatHistory = async (req, res) => {
       .map((msg, index) => {
         const type = typeof msg._getType === "function" ? msg._getType() : msg.type;
         if (type !== "human" && type !== "ai") return null;
+        const rawContent = typeof msg.content === "string" ? msg.content : "";
+
+        // Skip intermediate AI tool-call messages with no visible text
+        if (type === "ai" && !rawContent.trim()) return null;
+
+        if (type === "human") {
+          const attachMatch = rawContent.match(
+            /\s*\[Attached image URL[^\]]*:\s*(https?:\/\/[^\s\]]+)\]\s*/i,
+          );
+          if (attachMatch) {
+            const cleanText = rawContent.replace(attachMatch[0], "").trim();
+            return {
+              id: msg.id || `${checkpointThreadId}-${index}`,
+              role: "user",
+              content: cleanText,
+              image: { name: "Attached image", url: attachMatch[1] },
+            };
+          }
+        }
+
         return {
           id: msg.id || `${checkpointThreadId}-${index}`,
           role: type === "human" ? "user" : "assistant",
-          content: typeof msg.content === "string" ? msg.content : "",
+          content: rawContent,
         };
       })
       .filter(Boolean);

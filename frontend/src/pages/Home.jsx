@@ -139,6 +139,18 @@ const describeApprovedAction = (action) => {
   }
 };
 
+const parseAttachedImage = (content = "") => {
+  if (typeof content !== "string") return { text: "", imageUrl: null };
+  const match = content.match(
+    /\s*\[Attached image URL[^\]]*:\s*(https?:\/\/[^\s\]]+)\]\s*/i,
+  );
+  if (!match) return { text: content, imageUrl: null };
+  return {
+    text: content.replace(match[0], "").trim(),
+    imageUrl: match[1],
+  };
+};
+
 const Home = () => {
   const dispatch = useDispatch();
   const navigate = useNavigate();
@@ -771,23 +783,39 @@ const Home = () => {
                   }
 
                   if (msg.role === "user") {
+                    const parsed = parseAttachedImage(msg.content);
+                    const imageObj =
+                      msg.image ||
+                      (parsed.imageUrl
+                        ? { name: "Attached image", url: parsed.imageUrl }
+                        : null);
+                    const displayText = msg.image ? msg.content : parsed.text;
+
                     return (
                       <div
                         key={msg.id}
                         className="animate-fade-in-up flex justify-end"
                       >
-                        <div className="max-w-[85%] rounded-2xl rounded-br-md border border-zinc-700/70 bg-zinc-800 px-4 py-2.5 text-sm leading-relaxed text-zinc-50 shadow-xs sm:max-w-lg">
-                          {msg.image && (
+                        <div className="max-w-[85%] overflow-hidden rounded-2xl rounded-br-md border border-zinc-700/70 bg-zinc-800 px-4 py-2.5 text-sm leading-relaxed text-zinc-50 shadow-xs sm:max-w-lg">
+                          {imageObj && (
                             <img
-                              src={msg.image.url}
-                              alt={msg.image.name}
-                              className="mb-2 max-h-56 rounded-xl object-cover"
+                              src={imageObj.url}
+                              alt={imageObj.name}
+                              className="mb-2 max-h-60 w-full rounded-xl object-cover"
                             />
                           )}
-                          {msg.content && <p>{msg.content}</p>}
+                          {displayText && (
+                            <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                              {displayText}
+                            </p>
+                          )}
                         </div>
                       </div>
                     );
+                  }
+
+                  if (!msg.content || !msg.content.trim()) {
+                    return null;
                   }
 
                   return (
@@ -798,7 +826,7 @@ const Home = () => {
                       <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-100">
                         <Workflow className="h-3.5 w-3.5" />
                       </div>
-                      <div className="min-w-0 flex-1 pt-0.5 text-[14px] leading-relaxed text-zinc-200">
+                      <div className="min-w-0 flex-1 break-words pt-0.5 text-[14px] leading-relaxed text-zinc-200 [overflow-wrap:anywhere]">
                         <ReactMarkdown
                           remarkPlugins={[remarkGfm]}
                           components={{
