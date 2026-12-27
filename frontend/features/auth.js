@@ -4,11 +4,14 @@ import {
   signInWithPopup,
   signOut,
 } from "firebase/auth";
-import api from "../api.js";
+import api, { clearAuthToken, setAuthToken } from "../api.js";
 import { auth, googleProvider } from "../src/firebase.js";
 
 export async function login(token) {
   const { data } = await api.post("/api/auth/login", { token });
+  if (data?.token) {
+    setAuthToken(data.token);
+  }
   return data;
 }
 
@@ -36,9 +39,13 @@ export function resetPassword(email) {
 }
 
 export async function logout() {
-  const { data } = await api.post("/api/auth/logout");
-  await signOut(auth);
-  return data;
+  try {
+    const { data } = await api.post("/api/auth/logout");
+    return data;
+  } finally {
+    clearAuthToken();
+    await signOut(auth);
+  }
 }
 
 export async function getCurrentUser() {

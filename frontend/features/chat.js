@@ -1,4 +1,4 @@
-import api from "../api.js";
+import api, { getAuthToken } from "../api.js";
 
 const getApiBaseUrl = () =>
   import.meta.env.DEV
@@ -54,12 +54,14 @@ export const streamChat = async ({
   onError,
   signal,
 }) => {
+  const token = getAuthToken();
   const response = await fetch(`${getApiBaseUrl()}/api/chat/stream`, {
     method: "POST",
     credentials: "include",
     headers: {
       "Content-Type": "application/json",
       Accept: "text/event-stream",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     signal,
     body: JSON.stringify({
