@@ -10,7 +10,6 @@ import {
   Plus,
   RotateCcw,
   SlidersHorizontal,
-  Workflow,
   X,
 } from "lucide-react";
 import { useDispatch, useSelector } from "react-redux";
@@ -336,6 +335,7 @@ const Home = () => {
       console.error("Logout failed:", error);
     } finally {
       dispatch(setUserData(null));
+      navigate("/", { replace: true });
     }
   };
 
@@ -613,9 +613,11 @@ const Home = () => {
           onClick={() => setActiveView("home")}
           className="flex items-center gap-2.5 text-left transition hover:opacity-85"
         >
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-white text-black shadow-xs">
-            <Workflow className="h-4 w-4" />
-          </div>
+          <img
+            src="/automate-ai-logo.svg"
+            alt="Automate AI"
+            className="h-7 w-7 shrink-0 object-contain"
+          />
           <span className="text-[15px] font-semibold tracking-tight text-zinc-50">
             Automate AI
           </span>
@@ -746,9 +748,11 @@ const Home = () => {
           <div className="flex flex-1 flex-col">
             {messages.length === 0 ? (
               <div className="flex flex-1 flex-col items-center justify-center py-12 text-center">
-                <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-white text-black shadow-sm">
-                  <Workflow className="h-5 w-5" />
-                </div>
+                <img
+                  src="/automate-ai-logo.svg"
+                  alt="Automate AI"
+                  className="h-12 w-12 object-contain"
+                />
                 <h1 className="mt-5 text-2xl font-semibold tracking-tight text-zinc-50 sm:text-3xl">
                   What should I automate today?
                 </h1>
@@ -823,8 +827,12 @@ const Home = () => {
                       key={msg.id}
                       className="animate-fade-in-up flex items-start gap-3"
                     >
-                      <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-100">
-                        <Workflow className="h-3.5 w-3.5" />
+                      <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 p-1">
+                        <img
+                          src="/automate-ai-logo.svg"
+                          alt="Automate AI"
+                          className="h-full w-full object-contain"
+                        />
                       </div>
                       <div className="min-w-0 flex-1 break-words pt-0.5 text-[14px] leading-relaxed text-zinc-200 [overflow-wrap:anywhere]">
                         <ReactMarkdown
@@ -975,8 +983,12 @@ const Home = () => {
                 {/* Typing / Automating Indicator */}
                 {(isSending || isUploadingImage) && (
                   <div className="animate-fade-in-up flex items-center gap-3">
-                    <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-100">
-                      <Workflow className="h-3.5 w-3.5" />
+                    <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 p-1">
+                      <img
+                        src="/automate-ai-logo.svg"
+                        alt="Automate AI"
+                        className="h-full w-full object-contain"
+                      />
                     </div>
                     <div className="inline-flex items-center gap-2 text-sm text-zinc-400">
                       <span>
@@ -1128,7 +1140,11 @@ const Home = () => {
                               : "text-zinc-400 hover:bg-zinc-800/70 hover:text-zinc-100"
                           }`}
                         >
-                          <Workflow className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+                          <img
+                            src="/automate-ai-logo.svg"
+                            alt=""
+                            className="h-3.5 w-3.5 shrink-0 object-contain"
+                          />
                           <span>No Agent / Auto</span>
                         </button>
 

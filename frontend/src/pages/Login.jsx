@@ -1,6 +1,5 @@
 
 import React, { useState } from "react";
-import { Workflow } from "lucide-react";
 import { LoginForm } from "@/components/login-form";
 import { useDispatch } from "react-redux";
 import { setUserData } from "../redux/userSlice.js";
@@ -47,9 +46,11 @@ const Login = () => {
       <div className="flex w-full max-w-[460px] flex-col items-center gap-6">
         {/* Logo */}
         <div className="flex flex-col items-center gap-3">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-black shadow-sm">
-            <Workflow className="h-6 w-6" />
-          </div>
+          <img
+            src="/automate-ai-logo.svg"
+            alt="Automate AI"
+            className="h-12 w-12 object-contain"
+          />
 
           <h1 className="text-sm font-medium tracking-tight text-zinc-50">
             Automate AI

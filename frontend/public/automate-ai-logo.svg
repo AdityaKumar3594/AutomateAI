@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" fill="none">
+  <title>Automate AI orbital A logo</title>
+  <desc>A stylized gradient-blue letter A surrounded by a cyan orbital ring, with no checkmark.</desc>
+  <defs>
+    <linearGradient id="a-gradient" x1="132" y1="112" x2="382" y2="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#20D9F4"/>
+      <stop offset="0.42" stop-color="#258BFF"/>
+      <stop offset="0.76" stop-color="#2437F5"/>
+      <stop offset="1" stop-color="#12C9EF"/>
+    </linearGradient>
+    <linearGradient id="orbit-gradient" x1="74" y1="322" x2="433" y2="194" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#20D9F4"/>
+      <stop offset="0.55" stop-color="#27AFFF"/>
+      <stop offset="1" stop-color="#2864FF"/>
+    </linearGradient>
+    <radialGradient id="orb-gradient" cx="0" cy="0" r="1" gradientTransform="matrix(25 27 -27 25 365 160)" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#C5FFFF"/>
+      <stop offset="0.48" stop-color="#36E2F8"/>
+      <stop offset="1" stop-color="#168BFF"/>
+    </radialGradient>
+    <filter id="orb-glow" x="326" y="120" width="88" height="88" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">
+      <feGaussianBlur stdDeviation="10"/>
+    </filter>
+  </defs>
+
+  <!-- Rear section of the orbit -->
+  <path d="M86 305 C145 252 244 184 326 158 C346 152 361 151 375 156" stroke="url(#orbit-gradient)" stroke-width="7" stroke-linecap="round"/>
+
+  <!-- The A monogram -->
+  <path d="M78 421 L207 145 C219 119 235 104 256 104 C277 104 293 119 305 145 L434 421 L359 401 L278 224 C272 211 265 203 256 203 C247 203 240 211 234 224 L153 401 L78 421Z" fill="url(#a-gradient)"/>
+
+  <!-- Front section of the orbit -->
+  <path d="M82 304 C36 333 39 369 87 382 C132 394 218 370 295 338 C369 307 424 265 430 231 C433 211 418 194 391 184" stroke="url(#orbit-gradient)" stroke-width="8" stroke-linecap="round"/>
+
+  <!-- Orb at the orbit's upper-right end -->
+  <circle cx="371" cy="161" r="25" fill="#20CFFF" opacity=".38" filter="url(#orb-glow)"/>
+  <circle cx="371" cy="161" r="18" fill="url(#orb-gradient)"/>
+</svg>

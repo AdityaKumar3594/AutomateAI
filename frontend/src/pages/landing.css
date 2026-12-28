@@ -1,0 +1,169 @@
+@import url('https://fonts.googleapis.com/css2?family=Instrument+Sans:ital,wght@0,400..700;1,400..700&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+/* Scoped strictly under .automate-landing so nothing leaks into /login, /app, /agents, /integrations */
+.automate-landing {
+  --night: #0a0a08;
+  --night-2: #121210;
+  --night-3: #1a1a17;
+  --paper: #f2f0e6;
+  --paper-2: #b8b6aa;
+  --paper-3: #7c7a70;
+  --lime: #c6f24e;
+  --lime-ink: #1c2a05;
+  --night-line: #2a2a25;
+
+  font-family: 'Instrument Sans', system-ui, -apple-system, sans-serif;
+  background: var(--night);
+  color: var(--paper);
+  -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+  min-height: 100vh;
+}
+
+.automate-landing .mono {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+}
+
+.automate-landing .serif-i {
+  font-family: 'Instrument Serif', Georgia, serif;
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+}
+
+.automate-landing ::selection {
+  background: var(--lime);
+  color: var(--lime-ink);
+}
+
+.automate-landing :focus-visible {
+  outline: 2px solid var(--lime);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+@keyframes automateRise {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.automate-landing .rise {
+  animation: automateRise 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.automate-landing .rise-1 { animation-delay: 0.08s; }
+.automate-landing .rise-2 { animation-delay: 0.16s; }
+.automate-landing .rise-3 { animation-delay: 0.26s; }
+.automate-landing .rise-4 { animation-delay: 0.38s; }
+
+@keyframes automateStepIn {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.automate-landing .step-in {
+  animation: automateStepIn 0.35s ease both;
+}
+
+@keyframes automateBlinkDot {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
+
+.automate-landing .blink {
+  animation: automateBlinkDot 1.1s ease-in-out infinite;
+}
+
+@keyframes automateSpinSlow {
+  to { transform: rotate(360deg); }
+}
+
+.automate-landing .spin-ring {
+  animation: automateSpinSlow 46s linear infinite;
+}
+.automate-landing .spin-ring-rev {
+  animation: automateSpinSlow 64s linear infinite reverse;
+}
+
+@keyframes automateScrollCue {
+  0% { transform: translateY(0); opacity: 1; }
+  70% { transform: translateY(14px); opacity: 0; }
+  100% { transform: translateY(0); opacity: 0; }
+}
+
+.automate-landing .scroll-cue {
+  animation: automateScrollCue 1.9s ease-in-out infinite;
+}
+
+@keyframes automatePulseRing {
+  0% { transform: scale(0.92); opacity: 0.7; }
+  100% { transform: scale(1.25); opacity: 0; }
+}
+
+.automate-landing .pulse-ring {
+  animation: automatePulseRing 2.6s ease-out infinite;
+}
+
+.automate-landing .reveal {
+  opacity: 0;
+  transform: translateY(28px);
+  transition: opacity 0.8s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.8s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.automate-landing .reveal.is-in {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.automate-landing .dot-grid-dark {
+  background-image: radial-gradient(circle, #2e2e28 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.automate-landing .no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.automate-landing .no-scrollbar {
+  scrollbar-width: none;
+}
+
+.automate-landing .flip-scene {
+  perspective: 1200px;
+}
+.automate-landing .flip-inner {
+  transform-style: preserve-3d;
+  transition: transform 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+  position: relative;
+}
+.automate-landing .flip-inner.flipped {
+  transform: rotateY(180deg);
+}
+.automate-landing .flip-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.automate-landing .flip-back {
+  transform: rotateY(180deg);
+  position: absolute;
+  inset: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .automate-landing .rise,
+  .automate-landing .step-in,
+  .automate-landing .spin-ring,
+  .automate-landing .spin-ring-rev,
+  .automate-landing .scroll-cue,
+  .automate-landing .pulse-ring,
+  .automate-landing .blink {
+    animation: none !important;
+  }
+  .automate-landing .reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+  .automate-landing .flip-inner {
+    transition: none;
+  }
+}

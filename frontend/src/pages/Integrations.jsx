@@ -6,7 +6,6 @@ import {
   Mail,
   Plug,
   Unplug,
-  Workflow,
 } from "lucide-react";
 import { FaInstagram } from "react-icons/fa";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -155,12 +154,14 @@ const Integrations = () => {
       <header className="flex w-full items-center justify-between border-b border-zinc-800/80 px-6 py-4 sm:px-10">
         <button
           type="button"
-          onClick={() => navigate("/")}
+          onClick={() => navigate("/app")}
           className="flex items-center gap-2.5 text-left transition hover:opacity-85"
         >
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-white text-black shadow-sm">
-            <Workflow className="h-4 w-4" />
-          </div>
+          <img
+            src="/automate-ai-logo.svg"
+            alt="Automate AI"
+            className="h-8 w-8 shrink-0 object-contain"
+          />
           <span className="text-sm font-semibold tracking-tight text-zinc-50">
             Automate AI
           </span>
@@ -168,7 +169,7 @@ const Integrations = () => {
 
         <button
           type="button"
-          onClick={() => navigate("/")}
+          onClick={() => navigate("/app")}
           className="inline-flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-300 transition hover:bg-zinc-800 hover:text-zinc-50"
         >
           <ArrowLeft className="h-3.5 w-3.5" />

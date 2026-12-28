@@ -1,13 +1,56 @@
 import { useEffect, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
-import { BrowserRouter, Navigate, Outlet, Route, Routes } from "react-router-dom";
+import {
+  BrowserRouter,
+  Navigate,
+  Outlet,
+  Route,
+  Routes,
+  useLocation,
+} from "react-router-dom";
 import { getCurrentUser } from "../features/auth.js";
 import Agents from "./pages/Agents.jsx";
 import CreateAgent from "./pages/CreateAgent.jsx";
 import Home from "./pages/Home.jsx";
 import Integrations from "./pages/Integrations.jsx";
+import Landing from "./pages/Landing.jsx";
 import Login from "./pages/Login.jsx";
 import { setUserData } from "./redux/userSlice.js";
+
+const getSafeNextPath = (search) => {
+  const raw = new URLSearchParams(search).get("next");
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//") || raw.includes("://")) {
+    return "/app";
+  }
+  return raw;
+};
+
+const ProtectedRoute = ({ userData, isCheckingAuth }) => {
+  const location = useLocation();
+
+  if (isCheckingAuth) {
+    return (
+      <main className="flex min-h-screen w-full items-center justify-center bg-zinc-950 text-sm text-zinc-400">
+        Restoring session...
+      </main>
+    );
+  }
+
+  if (!userData) {
+    const nextPath = encodeURIComponent(location.pathname + location.search);
+    return <Navigate to={`/login?next=${nextPath}`} replace />;
+  }
+
+  return <Outlet />;
+};
+
+const LoginRoute = ({ userData }) => {
+  const location = useLocation();
+  if (userData) {
+    return <Navigate to={getSafeNextPath(location.search)} replace />;
+  }
+  return <Login />;
+};
 
 const App = () => {
   const dispatch = useDispatch();
@@ -24,10 +67,13 @@ const App = () => {
         }
       })
       .catch((error) => {
-        if (!active || error.response?.status === 401 || error.response?.status === 404) {
+        if (
+          !active ||
+          error.response?.status === 401 ||
+          error.response?.status === 404
+        ) {
           return;
         }
-
         console.error("Failed to restore the current user session:", error);
       })
       .finally(() => {
@@ -41,32 +87,30 @@ const App = () => {
     };
   }, [dispatch]);
 
-  if (isCheckingAuth) {
-    return (
-      <main className="flex min-h-screen w-full items-center justify-center bg-[#121317] text-sm text-slate-300">
-        Restoring session...
-      </main>
-    );
-  }
-
   return (
     <BrowserRouter>
       <Routes>
-        <Route element={userData ? <Outlet /> : <Navigate to="/login" replace />}>
-          <Route path="/" element={<Home />} />
+        {/* Public landing renders immediately without blocking on /api/auth/me */}
+        <Route path="/" element={<Landing />} />
+
+        <Route path="/login" element={<LoginRoute userData={userData} />} />
+
+        <Route
+          element={
+            <ProtectedRoute
+              userData={userData}
+              isCheckingAuth={isCheckingAuth}
+            />
+          }
+        >
+          <Route path="/app" element={<Home />} />
           <Route path="/agents" element={<Agents />} />
           <Route path="/create-agent" element={<CreateAgent />} />
           <Route path="/edit-agent/:id" element={<CreateAgent />} />
           <Route path="/integrations" element={<Integrations />} />
         </Route>
-        <Route
-          path="/login"
-          element={userData ? <Navigate to="/" replace /> : <Login />}
-        />
-        <Route
-          path="*"
-          element={<Navigate to={userData ? "/" : "/login"} replace />}
-        />
+
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>
   );
