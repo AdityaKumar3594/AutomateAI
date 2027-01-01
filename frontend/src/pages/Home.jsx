@@ -758,7 +758,9 @@ const Home = () => {
         >
           <img
             src="/automate-ai-logo.svg"
-            alt="Automate AI"
+            alt=""
+            width={28}
+            height={28}
             className="h-7 w-7 shrink-0 object-contain"
           />
           <span className="text-[15px] font-semibold tracking-tight text-zinc-50">
@@ -796,6 +798,8 @@ const Home = () => {
                 <img
                   src={userData.profilePicture}
                   alt={userData.name || "User avatar"}
+                  width={32}
+                  height={32}
                   className="h-full w-full object-cover"
                 />
               ) : (
@@ -1375,7 +1379,7 @@ const Home = () => {
                   )}
                 </div>
 
-                <span className="text-[11px] text-zinc-500">
+                <span className="text-[11px] text-zinc-400">
                   Enter to send · Shift+Enter for new line
                 </span>
               </div>

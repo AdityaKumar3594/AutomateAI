@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /app
+Disallow: /agents
+Disallow: /create-agent
+Disallow: /edit-agent
+Disallow: /integrations
+Disallow: /schedules

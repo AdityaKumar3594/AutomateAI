@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import {
   BrowserRouter,
@@ -9,14 +9,21 @@ import {
   useLocation,
 } from "react-router-dom";
 import { getCurrentUser } from "../features/auth.js";
-import Agents from "./pages/Agents.jsx";
-import CreateAgent from "./pages/CreateAgent.jsx";
-import Home from "./pages/Home.jsx";
-import Integrations from "./pages/Integrations.jsx";
-import Landing from "./pages/Landing.jsx";
-import Login from "./pages/Login.jsx";
-import Schedules from "./pages/Schedules.jsx";
 import { setUserData } from "./redux/userSlice.js";
+
+const Agents = lazy(() => import("./pages/Agents.jsx"));
+const CreateAgent = lazy(() => import("./pages/CreateAgent.jsx"));
+const Home = lazy(() => import("./pages/Home.jsx"));
+const Integrations = lazy(() => import("./pages/Integrations.jsx"));
+const Landing = lazy(() => import("./pages/Landing.jsx"));
+const Login = lazy(() => import("./pages/Login.jsx"));
+const Schedules = lazy(() => import("./pages/Schedules.jsx"));
+
+const PageLoader = () => (
+  <main className="flex min-h-screen w-full items-center justify-center bg-zinc-950 text-sm text-zinc-400">
+    Loading...
+  </main>
+);
 
 const getSafeNextPath = (search) => {
   const raw = new URLSearchParams(search).get("next");
@@ -90,30 +97,32 @@ const App = () => {
 
   return (
     <BrowserRouter>
-      <Routes>
-        {/* Public landing renders immediately without blocking on /api/auth/me */}
-        <Route path="/" element={<Landing />} />
+      <Suspense fallback={<PageLoader />}>
+        <Routes>
+          {/* Public landing renders immediately without blocking on /api/auth/me */}
+          <Route path="/" element={<Landing />} />
 
-        <Route path="/login" element={<LoginRoute userData={userData} />} />
+          <Route path="/login" element={<LoginRoute userData={userData} />} />
 
-        <Route
-          element={
-            <ProtectedRoute
-              userData={userData}
-              isCheckingAuth={isCheckingAuth}
-            />
-          }
-        >
-          <Route path="/app" element={<Home />} />
-          <Route path="/agents" element={<Agents />} />
-          <Route path="/create-agent" element={<CreateAgent />} />
-          <Route path="/edit-agent/:id" element={<CreateAgent />} />
-          <Route path="/integrations" element={<Integrations />} />
-          <Route path="/schedules" element={<Schedules />} />
-        </Route>
+          <Route
+            element={
+              <ProtectedRoute
+                userData={userData}
+                isCheckingAuth={isCheckingAuth}
+              />
+            }
+          >
+            <Route path="/app" element={<Home />} />
+            <Route path="/agents" element={<Agents />} />
+            <Route path="/create-agent" element={<CreateAgent />} />
+            <Route path="/edit-agent/:id" element={<CreateAgent />} />
+            <Route path="/integrations" element={<Integrations />} />
+            <Route path="/schedules" element={<Schedules />} />
+          </Route>
 
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Suspense>
     </BrowserRouter>
   );
 };
