@@ -15,6 +15,7 @@ import Home from "./pages/Home.jsx";
 import Integrations from "./pages/Integrations.jsx";
 import Landing from "./pages/Landing.jsx";
 import Login from "./pages/Login.jsx";
+import Schedules from "./pages/Schedules.jsx";
 import { setUserData } from "./redux/userSlice.js";
 
 const getSafeNextPath = (search) => {
@@ -108,6 +109,7 @@ const App = () => {
           <Route path="/create-agent" element={<CreateAgent />} />
           <Route path="/edit-agent/:id" element={<CreateAgent />} />
           <Route path="/integrations" element={<Integrations />} />
+          <Route path="/schedules" element={<Schedules />} />
         </Route>
 
         <Route path="*" element={<Navigate to="/" replace />} />

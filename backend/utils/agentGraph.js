@@ -16,6 +16,7 @@ import { getMcpTools } from "../mcp/langgraph-mcp.js";
 import { createCalculatorTool, createIntegrationTools } from "./integrationTools.js";
 import { limitMessageContent, limitMessagesContent } from "./messageContent.js";
 import { filterToolsForAgent, getCanonicalToolNames } from "./toolSelection.js";
+import { applyEditedActionsToMessage } from "./approvalActions.js";
 
 dotenv.config();
 
@@ -430,6 +431,17 @@ provides truthful results.
 
       const approved = decision === true || decision?.approved === true;
       if (approved) {
+         const updatedMessage = applyEditedActionsToMessage(
+            lastMessage,
+            decision?.editedActions,
+            approvalTools,
+         );
+         if (updatedMessage) {
+            return new Command({
+               goto: "tools",
+               update: { messages: [updatedMessage] },
+            });
+         }
          return new Command({ goto: "tools" });
       }
 

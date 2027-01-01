@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Bot, Check } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 import { createAgent, getAgentById, updateAgent } from "../../features/agent.js";
+import { AGENT_TEMPLATES } from "../data/agentTemplates.js";
 
 export const AVAILABLE_TOOLS = [
   {
@@ -137,6 +138,14 @@ const CreateAgent = ({ onCancel, onSuccess, embedded = false, initialAgent = nul
     };
   }, [routeAgentId, initialAgent]);
 
+  const applyTemplate = (template) => {
+    setName(template.name);
+    setInstructions(template.instructions);
+    setKnowledgeBase(template.knowledgeBase);
+    setSelectedTools(normalizeToCanonicalTools(template.tools));
+    setError("");
+  };
+
   const toggleTool = (toolId) => {
     setSelectedTools((prev) =>
       prev.includes(toolId)
@@ -215,6 +224,34 @@ const CreateAgent = ({ onCancel, onSuccess, embedded = false, initialAgent = nul
         onSubmit={handleSubmit}
         className="mt-8 rounded-2xl border border-zinc-800 bg-zinc-900 p-6 shadow-sm sm:p-8"
       >
+        {!isEditMode && !isLoadingAgent && (
+          <div className="mb-6 border-b border-zinc-800 pb-6">
+            <h2 className="text-xs font-semibold uppercase tracking-wide text-zinc-400">
+              Start from a template
+            </h2>
+            <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+              {AGENT_TEMPLATES.map((template) => (
+                <button
+                  key={template.id}
+                  type="button"
+                  onClick={() => applyTemplate(template)}
+                  className="flex items-start gap-3 rounded-xl border border-zinc-800 bg-zinc-950 p-3 text-left transition hover:border-zinc-700 hover:bg-zinc-800/70"
+                >
+                  <span className="mt-0.5 text-lg leading-none">{template.emoji}</span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium text-zinc-100">
+                      {template.name}
+                    </p>
+                    <p className="mt-0.5 text-xs text-zinc-400">
+                      {template.summary}
+                    </p>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         {isLoadingAgent ? (
           <p className="py-10 text-center text-sm text-slate-400">
             Loading agent details...

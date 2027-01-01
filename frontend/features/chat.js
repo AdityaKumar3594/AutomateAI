@@ -25,6 +25,7 @@ export const agentchat = async (
   threadId,
   approvalDecision,
   imageUrl,
+  editedActions,
 ) => {
   try {
     const { data } = await api.post("/api/chat/agent", {
@@ -33,6 +34,9 @@ export const agentchat = async (
       ...(threadId ? { threadId } : {}),
       ...(imageUrl ? { imageUrl } : {}),
       ...(typeof approvalDecision === "boolean" ? { approvalDecision } : {}),
+      ...(Array.isArray(editedActions) && editedActions.length > 0
+        ? { editedActions }
+        : {}),
     });
     return data;
   } catch (error) {
@@ -47,6 +51,7 @@ export const streamChat = async ({
   threadId,
   imageUrl,
   approvalDecision,
+  editedActions,
   onToken,
   onApproval,
   onThread,
@@ -70,6 +75,9 @@ export const streamChat = async ({
       ...(threadId ? { threadId } : {}),
       ...(imageUrl ? { imageUrl } : {}),
       ...(typeof approvalDecision === "boolean" ? { approvalDecision } : {}),
+      ...(Array.isArray(editedActions) && editedActions.length > 0
+        ? { editedActions }
+        : {}),
     }),
   });
 

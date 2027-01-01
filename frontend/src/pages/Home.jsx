@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowUp,
   Bot,
+  CalendarClock,
   ChevronDown,
   Clock,
   LogOut,
@@ -29,30 +30,9 @@ import { setAgents, setSelectedAgent } from "../redux/agentSlice.js";
 import { setUserData } from "../redux/userSlice.js";
 import ActionCard from "../components/ActionCard.jsx";
 import ActivityDrawer from "../components/ActivityDrawer.jsx";
+import ApprovalCard from "../components/ApprovalCard.jsx";
+import { getSuggestionsForAgent } from "../data/agentTemplates.js";
 import CreateAgent from "./CreateAgent.jsx";
-
-const SUGGESTION_CHIPS = [
-  {
-    emoji: "⏰",
-    label: "Remind me at 10 PM about my exam",
-    prompt: "Remind me at 10 PM about my exam",
-  },
-  {
-    emoji: "📅",
-    label: "Schedule a meeting tomorrow at 11 AM",
-    prompt: "Schedule a meeting tomorrow at 11 AM",
-  },
-  {
-    emoji: "📧",
-    label: "Send an email to my manager",
-    prompt: "Send an email to my manager",
-  },
-  {
-    emoji: "📁",
-    label: "Upload and share a file",
-    prompt: "Upload and share a file",
-  },
-];
 
 const TOOL_PROVIDER_MAP = {
   "read emails": "google",
@@ -89,6 +69,28 @@ const generateThreadId = () =>
   typeof globalThis.crypto?.randomUUID === "function"
     ? globalThis.crypto.randomUUID()
     : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+const getAgentLabel = (agent) => agent?.name || "No Agent / Auto";
+const getAgentKey = (agent) => agent?._id || "default";
+
+const sanitizeTimelineForStorage = (items) =>
+  (Array.isArray(items) ? items : []).slice(-150).map((item) => {
+    if (item?.image?.url && item.image.url.startsWith("blob:")) {
+      return { ...item, image: null };
+    }
+    return item;
+  });
+
+const readStoredTimeline = (key) => {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+};
 
 const formatActivityTime = (date = new Date()) =>
   new Intl.DateTimeFormat(undefined, {
@@ -180,6 +182,11 @@ const Home = () => {
   const messagesEndRef = useRef(null);
 
   const userKey = userData?._id || userData?.email || "anonymous";
+  const sharedThreadStorageKey = `automateai:thread:${userKey}:shared`;
+  const timelineStorageKey = `automateai:timeline:${userKey}`;
+  const timelineHydratedRef = useRef(false);
+  const selectedAgentRef = useRef(selectedAgent);
+  selectedAgentRef.current = selectedAgent;
 
   // Remove legacy localStorage activity key (MongoDB is now the source of truth)
   useEffect(() => {
@@ -267,39 +274,100 @@ const Home = () => {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  // Keep a persistent session thread per user & selected agent (no sidebar)
+  // Single shared session timeline per user (does not clear when switching agents)
   useEffect(() => {
     let active = true;
-    setPendingApproval(null);
+    timelineHydratedRef.current = false;
 
-    const storageKey = `automateai:thread:${userKey}:${selectedAgent?._id || "default"}`;
-    let conversationId = localStorage.getItem(storageKey);
+    let conversationId = localStorage.getItem(sharedThreadStorageKey);
     if (!conversationId) {
       conversationId = generateThreadId();
-      localStorage.setItem(storageKey, conversationId);
+      localStorage.setItem(sharedThreadStorageKey, conversationId);
     }
 
     setThreadId(conversationId);
 
-    getChatHistory(selectedAgent?._id, conversationId).then((history) => {
-      if (active) {
-        setMessages(history.messages || []);
-        setPendingApproval(
-          history.pendingApproval
-            ? {
-                ...history.pendingApproval,
-                agentId: selectedAgent?._id,
-                threadId: conversationId,
-              }
-            : null,
-        );
+    const currentAgent = selectedAgentRef.current;
+    const storedTimeline = readStoredTimeline(timelineStorageKey);
+
+    if (storedTimeline && storedTimeline.length > 0) {
+      // If user navigated back with a different agent selected (e.g., from /agents),
+      // keep the shared timeline and add/update a divider pill.
+      const lastWithAgent = [...storedTimeline]
+        .reverse()
+        .find((m) => m?.agentId);
+      const currentKey = getAgentKey(currentAgent);
+      const currentLabel = getAgentLabel(currentAgent);
+      let nextTimeline = storedTimeline;
+
+      if (lastWithAgent && lastWithAgent.agentId !== currentKey) {
+        const divider = {
+          id: `divider-${Date.now()}`,
+          role: "divider",
+          agentId: currentKey,
+          agentName: currentLabel,
+        };
+        const lastMsg = storedTimeline[storedTimeline.length - 1];
+        nextTimeline =
+          lastMsg?.role === "divider"
+            ? [...storedTimeline.slice(0, -1), divider]
+            : [...storedTimeline, divider];
       }
-    });
+
+      setMessages(nextTimeline);
+      timelineHydratedRef.current = true;
+    } else {
+      getChatHistory(currentAgent?._id, conversationId)
+        .then((history) => {
+          if (!active) return;
+          const hydratedMessages = (history.messages || []).map((msg) =>
+            msg.role === "assistant"
+              ? {
+                  ...msg,
+                  agentId: getAgentKey(currentAgent),
+                  agentName: getAgentLabel(currentAgent),
+                }
+              : msg,
+          );
+          setMessages(hydratedMessages);
+          setPendingApproval(
+            history.pendingApproval
+              ? {
+                  ...history.pendingApproval,
+                  agentId: currentAgent?._id,
+                  agentName: getAgentLabel(currentAgent),
+                  threadId: conversationId,
+                }
+              : null,
+          );
+          timelineHydratedRef.current = true;
+        })
+        .catch(() => {
+          if (active) timelineHydratedRef.current = true;
+        });
+    }
 
     return () => {
       active = false;
     };
-  }, [selectedAgent?._id, userKey]);
+  }, [sharedThreadStorageKey, timelineStorageKey]);
+
+  // Persist shared timeline to localStorage so refreshes preserve dividers and agent badges
+  useEffect(() => {
+    if (!timelineHydratedRef.current) return;
+    try {
+      if (messages.length === 0) {
+        localStorage.removeItem(timelineStorageKey);
+      } else {
+        localStorage.setItem(
+          timelineStorageKey,
+          JSON.stringify(sanitizeTimelineForStorage(messages)),
+        );
+      }
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [messages, timelineStorageKey]);
 
   // Auto-resize textarea
   useEffect(() => {
@@ -328,6 +396,11 @@ const Home = () => {
     [selectedAgent, connectedProviders],
   );
 
+  const suggestionChips = useMemo(
+    () => getSuggestionsForAgent(selectedAgent),
+    [selectedAgent],
+  );
+
   const handleLogout = async () => {
     try {
       await logout();
@@ -340,14 +413,43 @@ const Home = () => {
   };
 
   const handleResetSession = () => {
-    const storageKey = `automateai:thread:${userKey}:${selectedAgent?._id || "default"}`;
     const freshId = generateThreadId();
-    localStorage.setItem(storageKey, freshId);
+    localStorage.setItem(sharedThreadStorageKey, freshId);
+    try {
+      localStorage.removeItem(timelineStorageKey);
+    } catch {
+      // ignore storage errors
+    }
     setThreadId(freshId);
     setMessages([]);
     setPendingApproval(null);
     setActiveView("home");
     setIsProfileOpen(false);
+  };
+
+  const handleSelectAgent = (nextAgent) => {
+    const currentKey = getAgentKey(selectedAgent);
+    const nextKey = getAgentKey(nextAgent);
+    setIsAgentMenuOpen(false);
+
+    if (currentKey === nextKey) return;
+
+    dispatch(setSelectedAgent(nextAgent || ""));
+
+    setMessages((prev) => {
+      if (prev.length === 0) return prev;
+      const divider = {
+        id: `divider-${Date.now()}`,
+        role: "divider",
+        agentId: nextKey,
+        agentName: getAgentLabel(nextAgent),
+      };
+      const lastMsg = prev[prev.length - 1];
+      if (lastMsg?.role === "divider") {
+        return [...prev.slice(0, -1), divider];
+      }
+      return [...prev, divider];
+    });
   };
 
   const handleImageChange = (event) => {
@@ -364,11 +466,15 @@ const Home = () => {
   const runStreamTurn = async ({
     message,
     targetAgentId,
+    targetAgentName,
     targetThreadId,
     imageUrl,
     approvalDecision,
+    editedActions,
   }) => {
     const assistantMsgId = Date.now() + 1;
+    const resolvedAgentKey = targetAgentId || "default";
+    const resolvedAgentName = targetAgentName || "No Agent / Auto";
     let assistantInserted = false;
 
     const appendToken = (delta) => {
@@ -377,7 +483,13 @@ const Home = () => {
         assistantInserted = true;
         setMessages((prev) => [
           ...prev,
-          { id: assistantMsgId, role: "assistant", content: delta },
+          {
+            id: assistantMsgId,
+            role: "assistant",
+            content: delta,
+            agentId: resolvedAgentKey,
+            agentName: resolvedAgentName,
+          },
         ]);
       } else {
         setMessages((prev) =>
@@ -396,12 +508,14 @@ const Home = () => {
       threadId: targetThreadId,
       imageUrl,
       approvalDecision,
+      editedActions,
       onToken: appendToken,
       onApproval: (approval) => {
         if (approval) {
           setPendingApproval({
             ...approval,
             agentId: targetAgentId,
+            agentName: resolvedAgentName,
             threadId: targetThreadId,
           });
         }
@@ -411,7 +525,13 @@ const Home = () => {
           assistantInserted = true;
           setMessages((prev) => [
             ...prev,
-            { id: assistantMsgId, role: "assistant", content: lastMessage },
+            {
+              id: assistantMsgId,
+              role: "assistant",
+              content: lastMessage,
+              agentId: resolvedAgentKey,
+              agentName: resolvedAgentName,
+            },
           ]);
         } else if (!assistantInserted) {
           setMessages((prev) => [
@@ -420,6 +540,8 @@ const Home = () => {
               id: assistantMsgId,
               role: "assistant",
               content: "Done.",
+              agentId: resolvedAgentKey,
+              agentName: resolvedAgentName,
             },
           ]);
         }
@@ -431,6 +553,8 @@ const Home = () => {
             id: Date.now() + 2,
             role: "assistant",
             content: errMsg || "Something went wrong. Please try again.",
+            agentId: resolvedAgentKey,
+            agentName: resolvedAgentName,
           },
         ]);
       },
@@ -524,6 +648,7 @@ const Home = () => {
       await runStreamTurn({
         message: trimmed || "Analyze this image.",
         targetAgentId: selectedAgent?._id,
+        targetAgentName: getAgentLabel(selectedAgent),
         targetThreadId: threadId,
         imageUrl: uploadedImageUrl,
       });
@@ -536,6 +661,8 @@ const Home = () => {
           id: Date.now() + 1,
           role: "assistant",
           content: errorMessage,
+          agentId: getAgentKey(selectedAgent),
+          agentName: getAgentLabel(selectedAgent),
         },
       ]);
     } finally {
@@ -548,28 +675,42 @@ const Home = () => {
     sendPrompt();
   };
 
-  const handleApprovalDecision = async (approved) => {
+  const handleApprovalDecision = async (approved, editedActions = null, isModified = false) => {
     if (!pendingApproval || isSending) return;
 
     const approvalSnapshot = pendingApproval;
+    const actionsForCard =
+      approved && isModified && Array.isArray(editedActions)
+        ? editedActions
+        : approvalSnapshot.actions;
     setIsSending(true);
     setPendingApproval(null);
 
     try {
       await runStreamTurn({
         targetAgentId: approvalSnapshot.agentId,
+        targetAgentName: approvalSnapshot.agentName,
         targetThreadId: approvalSnapshot.threadId,
         approvalDecision: approved,
+        editedActions:
+          approved && isModified && Array.isArray(editedActions)
+            ? editedActions
+            : undefined,
       });
 
       // Server-side integration tools already persist Activity records to MongoDB.
       // Only render optimistic inline ActionCards here to avoid duplicate logs.
-      if (approved && Array.isArray(approvalSnapshot.actions)) {
-        setActivityCount((c) => c + approvalSnapshot.actions.length);
-        const cards = approvalSnapshot.actions.map((act) => ({
+      if (approved && Array.isArray(actionsForCard)) {
+        setActivityCount((c) => c + actionsForCard.length);
+        const cards = actionsForCard.map((act) => ({
           id: `${Date.now()}-${act.id || act.name}`,
           role: "action",
-          action: describeApprovedAction(act),
+          agentId: approvalSnapshot.agentId || "default",
+          agentName: approvalSnapshot.agentName || "No Agent / Auto",
+          action: {
+            ...describeApprovedAction(act),
+            agentName: approvalSnapshot.agentName || "No Agent / Auto",
+          },
         }));
         setMessages((prev) => [...prev, ...cards]);
       }
@@ -583,6 +724,8 @@ const Home = () => {
           id: Date.now(),
           role: "assistant",
           content: errorMessage,
+          agentId: approvalSnapshot.agentId || "default",
+          agentName: approvalSnapshot.agentName || "No Agent / Auto",
         },
       ]);
     } finally {
@@ -709,6 +852,17 @@ const Home = () => {
                   </button>
                   <button
                     type="button"
+                    onClick={() => {
+                      setIsProfileOpen(false);
+                      navigate("/schedules");
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-zinc-300 transition hover:bg-zinc-800 hover:text-zinc-50"
+                  >
+                    <CalendarClock className="h-4 w-4 text-zinc-400" />
+                    <span>Schedules</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={handleResetSession}
                     className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-zinc-300 transition hover:bg-zinc-800 hover:text-zinc-50"
                   >
@@ -761,7 +915,7 @@ const Home = () => {
                 </p>
 
                 <div className="mt-8 grid w-full max-w-xl gap-2.5 sm:grid-cols-2">
-                  {SUGGESTION_CHIPS.map((chip) => (
+                  {suggestionChips.map((chip) => (
                     <button
                       key={chip.label}
                       type="button"
@@ -778,6 +932,22 @@ const Home = () => {
             ) : (
               <div className="flex-1 space-y-5 py-6">
                 {messages.map((msg) => {
+                  if (msg.role === "divider") {
+                    return (
+                      <div
+                        key={msg.id}
+                        className="animate-fade-in-up my-3 flex items-center gap-3"
+                      >
+                        <div className="h-px flex-1 bg-zinc-800" />
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1 text-[11px] font-medium text-zinc-400">
+                          <Bot className="h-3 w-3 text-zinc-500" />
+                          <span>Switched to {msg.agentName}</span>
+                        </span>
+                        <div className="h-px flex-1 bg-zinc-800" />
+                      </div>
+                    );
+                  }
+
                   if (msg.role === "action") {
                     return (
                       <div key={msg.id} className="flex justify-start pl-10">
@@ -835,6 +1005,13 @@ const Home = () => {
                         />
                       </div>
                       <div className="min-w-0 flex-1 break-words pt-0.5 text-[14px] leading-relaxed text-zinc-200 [overflow-wrap:anywhere]">
+                        {msg.agentName && (
+                          <div className="mb-1 flex items-center gap-1.5">
+                            <span className="inline-flex items-center rounded-md border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-[10px] font-medium text-zinc-400">
+                              {msg.agentName}
+                            </span>
+                          </div>
+                        )}
                         <ReactMarkdown
                           remarkPlugins={[remarkGfm]}
                           components={{
@@ -938,46 +1115,16 @@ const Home = () => {
                   );
                 })}
 
-                {/* Approval Confirmation Card */}
+                {/* Editable Approval Confirmation Card */}
                 {pendingApproval && (
-                  <section className="animate-fade-in-up rounded-2xl border border-zinc-800 bg-zinc-900 p-4 shadow-sm sm:ml-10">
-                    <p className="text-sm font-medium text-zinc-100">
-                      {pendingApproval.message}
-                    </p>
-                    <div className="mt-3 space-y-2.5">
-                      {pendingApproval.actions?.map((action) => (
-                        <div
-                          key={action.id || action.name}
-                          className="rounded-xl border border-zinc-800 bg-zinc-950 p-3"
-                        >
-                          <p className="text-xs font-semibold uppercase tracking-wide text-zinc-300">
-                            {action.name.replaceAll("_", " ")}
-                          </p>
-                          <pre className="mt-1.5 overflow-x-auto whitespace-pre-wrap text-xs text-zinc-400">
-                            {JSON.stringify(action.args ?? {}, null, 2)}
-                          </pre>
-                        </div>
-                      ))}
-                    </div>
-                    <div className="mt-4 flex justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleApprovalDecision(false)}
-                        disabled={isSending}
-                        className="rounded-lg border border-zinc-700 bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-zinc-800 disabled:opacity-50"
-                      >
-                        Reject
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleApprovalDecision(true)}
-                        disabled={isSending}
-                        className="rounded-lg bg-white px-3.5 py-1.5 text-xs font-semibold text-black transition hover:bg-zinc-200 disabled:opacity-50"
-                      >
-                        Approve &amp; Execute
-                      </button>
-                    </div>
-                  </section>
+                  <ApprovalCard
+                    pendingApproval={pendingApproval}
+                    isSending={isSending}
+                    onReject={() => handleApprovalDecision(false)}
+                    onApprove={(editedActions, isModified) =>
+                      handleApprovalDecision(true, editedActions, isModified)
+                    }
+                  />
                 )}
 
                 {/* Typing / Automating Indicator */}
@@ -1130,10 +1277,7 @@ const Home = () => {
                       <div className="animate-fade-in-up absolute bottom-full left-0 z-40 mb-2 w-60 overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900 p-1.5 shadow-2xl shadow-black/50">
                         <button
                           type="button"
-                          onClick={() => {
-                            dispatch(setSelectedAgent(""));
-                            setIsAgentMenuOpen(false);
-                          }}
+                          onClick={() => handleSelectAgent(null)}
                           className={`mb-0.5 flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium transition ${
                             !selectedAgent?._id
                               ? "bg-zinc-800 text-zinc-50"
@@ -1159,10 +1303,7 @@ const Home = () => {
                                 <button
                                   key={agent._id}
                                   type="button"
-                                  onClick={() => {
-                                    dispatch(setSelectedAgent(agent));
-                                    setIsAgentMenuOpen(false);
-                                  }}
+                                  onClick={() => handleSelectAgent(agent)}
                                   className={`flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium transition ${
                                     isSelected
                                       ? "bg-zinc-800 text-zinc-50"

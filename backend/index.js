@@ -10,6 +10,8 @@ import agentRouter from './routes/agent.routes.js';
 import chatRouter from './routes/chat.route.js';
 import integrationRouter from './routes/integration.routes.js';
 import activityRouter from './routes/activity.routes.js';
+import scheduleRouter from './routes/schedule.routes.js';
+import { startScheduler } from './utils/scheduleRunner.js';
 
 const app = express();
 
@@ -52,8 +54,10 @@ app.use('/api/agent', agentRouter);
 app.use('/api/chat', chatLimiter, chatRouter);
 app.use('/api/integrations', integrationRouter);
 app.use('/api/activity', activityRouter);
+app.use('/api/schedules', scheduleRouter);
 
 app.listen(PORT, () => {
   connectDB();
+  startScheduler();
   console.log(`Server is running on port ${PORT}`);
 });

@@ -55,6 +55,14 @@ const ActionCard = ({ action }) => {
             <Icon className="h-3 w-3" />
             <span>{action.app || meta.app}</span>
           </span>
+          {action.agentName && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 text-[10px] font-medium text-zinc-400">
+                {action.agentName}
+              </span>
+            </>
+          )}
         </div>
       </div>
 

@@ -315,7 +315,7 @@ export const chat = async (req, res) => {
 
 export const agentchat = async (req, res) => {
   try {
-    const { message, agentId, threadId, approvalDecision, imageUrl } = req.body;
+    const { message, agentId, threadId, approvalDecision, editedActions, imageUrl } = req.body;
     const userId = req.user._id.toString();
     const isApprovalResponse = Object.prototype.hasOwnProperty.call(
       req.body,
@@ -398,8 +398,12 @@ export const agentchat = async (req, res) => {
     }
 
     const composedMessage = composePromptWithImage(message, imageUrl);
+    const resumePayload =
+      approvalDecision === true && Array.isArray(editedActions) && editedActions.length > 0
+        ? { approved: true, editedActions }
+        : approvalDecision;
     const graphInput = isApprovalResponse
-      ? new Command({ resume: approvalDecision })
+      ? new Command({ resume: resumePayload })
       : {
           messages: [
             new HumanMessage(limitMessageContent(composedMessage)),
@@ -426,7 +430,7 @@ export const agentchat = async (req, res) => {
 };
 
 export const streamChat = async (req, res) => {
-  const { message, agentId, threadId, approvalDecision, imageUrl } = req.body || {};
+  const { message, agentId, threadId, approvalDecision, editedActions, imageUrl } = req.body || {};
   const userId = req.user._id.toString();
   const isApprovalResponse = Object.prototype.hasOwnProperty.call(
     req.body || {},
@@ -524,8 +528,12 @@ export const streamChat = async (req, res) => {
     }
 
     const composedMessage = composePromptWithImage(message, imageUrl);
+    const resumePayload =
+      approvalDecision === true && Array.isArray(editedActions) && editedActions.length > 0
+        ? { approved: true, editedActions }
+        : approvalDecision;
     const graphInput = isApprovalResponse
-      ? new Command({ resume: approvalDecision })
+      ? new Command({ resume: resumePayload })
       : {
           messages: [new HumanMessage(limitMessageContent(composedMessage))],
         };
